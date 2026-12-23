@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -385,6 +387,139 @@ def halaman_riwayat(
         "pages/riwayat.html",
         {"user": user, "active": "riwayat", "entries": entries},
     )
+
+
+@router.get("/sanitasi", response_class=HTMLResponse)
+def halaman_sanitasi(
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    samples = db.execute(select(Sample).order_by(Sample.id.desc()).limit(30)).scalars().all()
+    logs = db.execute(
+        select(AuditLog).where(AuditLog.action == "sanitization.run")
+        .order_by(AuditLog.id.desc()).limit(20)
+    ).scalars().all()
+    runs: list[dict[str, object]] = []
+    for log in logs:
+        detail = log.detail if isinstance(log.detail, dict) else {}
+        runs.append({"id": log.id, "created_at": log.created_at, **detail})
+    return render(
+        request,
+        "pages/sanitasi.html",
+        {"user": user, "active": "sanitasi", "samples": samples, "runs": runs, "flash": pop_flash(request)},
+    )
+
+
+def _ringkasan_analisis(path: Path, kind: str, db: Session) -> dict[str, object]:
+    from analyzer.parsers import analyze_document
+    from analyzer.scoring import calculate_privacy, calculate_risk
+
+    ensure_seed_watchlist(db)
+    watches = list_watchlist(db)
+    result = analyze_document(path, kind)
+    risk = calculate_risk(result.findings, watchlist_hit=has_watchlist_hit(result.iocs, watches))
+    privacy = calculate_privacy(result.meta)
+    return {
+        "risk_score": risk.score,
+        "risk_level": risk.level,
+        "privacy_score": privacy.score,
+        "privacy_level": privacy.level,
+        "findings": len(result.findings),
+        "iocs": len(result.iocs),
+    }
+
+
+@router.post("/sanitasi/{sample_id}")
+def jalankan_sanitasi(
+    sample_id: int,
+    request: Request,
+    csrf_token: str = Form(""),  # validasi oleh middleware CSRF global
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    from analyzer.sanitizer import sanitize_ooxml
+
+    sample = db.get(Sample, sample_id)
+    if sample is None:
+        raise HTTPException(status_code=404, detail="Sampel tidak ditemukan.")
+    kind = sample.detected_kind or ""
+    if kind not in {"docx", "xlsx", "pptx"}:
+        request.session["flash"] = {"kind": "error", "text": "Sanitasi PDF belum tersedia; hanya OOXML (DOCX/XLSX/PPTX)."}
+        return RedirectResponse("/sanitasi", status_code=303)
+
+    settings = request.app.state.settings
+    quarantine = settings.quarantine_dir
+    quarantine.mkdir(parents=True, exist_ok=True)
+    src = quarantine / sample.stored_name
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="Berkas asli tidak ditemukan di karantina.")
+
+    from app.core.security import client_ip
+    import secrets
+
+    original_hash = sample.sha256
+    before = _ringkasan_analisis(src, kind, db)
+    stored_name = f"clean-{secrets.token_hex(16)}.{kind}"
+    dst = quarantine / stored_name
+    try:
+        actions = sanitize_ooxml(src, dst)
+        after = _ringkasan_analisis(dst, kind, db)
+    except Exception:
+        dst.unlink(missing_ok=True)
+        request.session["flash"] = {"kind": "error", "text": "Sanitasi gagal membaca dokumen."}
+        return RedirectResponse("/sanitasi", status_code=303)
+
+    if sample.sha256 != original_hash:
+        raise RuntimeError("Hash berkas asli berubah saat sanitasi.")
+
+    record_audit(
+        db,
+        action="sanitization.run",
+        actor=user,
+        target_type="sample",
+        target_id=str(sample.id),
+        detail={
+            "sample_id": sample.id,
+            "filename": sample.original_name,
+            "kind": kind,
+            "stored_name": stored_name,
+            "actions": actions,
+            "before": before,
+            "after": after,
+        },
+        request=request,
+    )
+    db.commit()
+    request.session["flash"] = {"kind": "ok", "text": "Sanitasi selesai; salinan bersih dianalisis ulang."}
+    return RedirectResponse("/sanitasi", status_code=303)
+
+
+@router.get("/sanitasi/unduh/{log_id}")
+def unduh_salinan_bersih(
+    log_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    from fastapi.responses import FileResponse
+
+    log = db.get(AuditLog, log_id)
+    if log is None or log.action != "sanitization.run" or not isinstance(log.detail, dict):
+        raise HTTPException(status_code=404, detail="Salinan bersih tidak ditemukan.")
+    stored_name = str(log.detail.get("stored_name") or "")
+    filename = str(log.detail.get("filename") or "bersih")
+    if not re.fullmatch(r"clean-[a-f0-9]{32}\.(docx|xlsx|pptx)", stored_name):
+        raise HTTPException(status_code=400, detail="Nama berkas tidak valid.")
+    path = request.app.state.settings.quarantine_dir / stored_name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Berkas bersih tidak ada di karantina.")
+    record_audit(
+        db, action="sanitization.download", actor=user, target_type="sample",
+        target_id=str(log.detail.get("sample_id", "-")), detail={"stored_name": stored_name}, request=request,
+    )
+    db.commit()
+    return FileResponse(path, filename=f"bersih-{filename}", media_type="application/octet-stream")
 
 
 @router.get("/arsitektur", response_class=HTMLResponse)

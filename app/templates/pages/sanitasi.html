@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Sanitasi &middot; {{ app_name }}{% endblock %}
+{% block content %}
+<div class="stack">
+  <div>
+    <h1>Sanitasi dokumen Office</h1>
+    <p class="lead">Sanitasi statis khusus OOXML (DOCX, XLSX, PPTX). Berkas asli tidak diubah; salinan bersih disimpan di karantina lalu dianalisis ulang.</p>
+  </div>
+  <p class="muted small">Sanitasi PDF belum tersedia. Untuk PDF, gunakan penampil tanpa JavaScript dan analisis manual.</p>
+
+  {% if flash %}
+  <div class="alert alert-{{ flash.kind }}" role="{{ 'alert' if flash.kind == 'error' else 'status' }}">{{ flash.text }}</div>
+  {% endif %}
+
+  <div class="card">
+    <p class="eyebrow">Pilih sampel</p>
+    {% if samples %}
+    <div class="tblwrap">
+      <table>
+        <thead><tr><th>#</th><th>Berkas</th><th>Jenis</th><th>Risiko</th><th>Privasi</th><th>Aksi</th></tr></thead>
+        <tbody>
+          {% for s in samples %}
+          <tr>
+            <td class="mono">{{ s.id }}</td>
+            <td>{{ s.original_name }}</td>
+            <td class="mono">{{ s.detected_kind or '-' }}</td>
+            <td class="mono">{{ s.risk_score if s.risk_score is not none else '-' }}</td>
+            <td class="mono">{{ s.privacy_score if s.privacy_score is not none else '-' }}</td>
+            <td>
+              {% if s.detected_kind in ['docx','xlsx','pptx'] %}
+              <form method="post" action="/sanitasi/{{ s.id }}" style="display:inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button class="btn btn-primary btn-sm" type="submit">Sanitasi</button>
+              </form>
+              {% else %}
+              <span class="muted small">Sanitasi PDF belum tersedia</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Belum ada sampel. Unggah dokumen di halaman Analisis.</p>
+    {% endif %}
+  </div>
+
+  {% if runs %}
+  <div class="card">
+    <p class="eyebrow">Hasil sanitasi terakhir</p>
+    {% for r in runs %}
+    <div style="margin-bottom:18px;">
+      <div class="row row-between">
+        <p><strong>{{ r.filename }}</strong> <span class="muted small mono">#{{ r.sample_id }} &middot; {{ r.kind }}</span></p>
+        <a class="btn btn-secondary btn-sm" href="/sanitasi/unduh/{{ r.id }}">Unduh berkas bersih</a>
+      </div>
+      <div class="tblwrap">
+        <table>
+          <thead><tr><th>Metrik</th><th>Sebelum</th><th>Sesudah</th></tr></thead>
+          <tbody>
+            <tr><td>Skor risiko</td><td class="mono">{{ r.before.risk_score }} ({{ r.before.risk_level }})</td><td class="mono">{{ r.after.risk_score }} ({{ r.after.risk_level }})</td></tr>
+            <tr><td>Skor privasi</td><td class="mono">{{ r.before.privacy_score }} ({{ r.before.privacy_level }})</td><td class="mono">{{ r.after.privacy_score }} ({{ r.after.privacy_level }})</td></tr>
+            <tr><td>Temuan aktif</td><td class="mono">{{ r.before.findings }}</td><td class="mono">{{ r.after.findings }}</td></tr>
+            <tr><td>Jumlah IOC</td><td class="mono">{{ r.before.iocs }}</td><td class="mono">{{ r.after.iocs }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted">Tindakan: {{ r.actions|join(' ') }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
