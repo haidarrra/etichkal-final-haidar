@@ -1,0 +1,64 @@
+services:
+  web:
+    build: .
+    image: docsentinel-web:local
+    init: true
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////data/docsentinel.db
+      QUARANTINE_DIR: /quarantine
+    ports:
+      - "8000:8000"
+    volumes:
+      - docsentinel-data:/data
+      - docsentinel-quarantine:/quarantine
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  analyzer:
+    build:
+      context: .
+      dockerfile: analyzer/Dockerfile
+    image: docsentinel-analyzer:local
+    init: true
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////data/docsentinel.db
+      QUARANTINE_DIR: /quarantine
+      ANALYZER_JOB_TIMEOUT_SECONDS: "30"
+      ANALYZER_POLL_SECONDS: "2"
+      TMPDIR: /tmp
+    volumes:
+      # Database perlu ditulis (klaim job dan simpan hasil).
+      - docsentinel-data:/data
+      # Berkas sampel hanya dibaca; analyzer tidak boleh mengubah karantina.
+      - docsentinel-quarantine:/quarantine:ro
+    networks:
+      - analyzer-internal
+    depends_on:
+      web:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev,noexec
+    mem_limit: 512m
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  # Tanpa rute ke internet. Analyzer tidak perlu menghubungi apa pun.
+  analyzer-internal:
+    internal: true
+
+volumes:
+  docsentinel-data:
+  docsentinel-quarantine:
