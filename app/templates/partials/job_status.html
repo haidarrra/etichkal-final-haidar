@@ -29,7 +29,7 @@
       <tbody>
         {% for job in jobs %}
         <tr>
-          <td>{{ job.name }}</td>
+          <td><a href="/sampel/{{ job.sample_id }}">{{ job.name }}</a></td>
           <td class="mono">{{ job.kind or '-' }}</td>
           <td><span class="badge badge-{{ job.badge }}">{{ job.label }}</span></td>
           <td class="mono">{{ job.attempts }}</td>

@@ -22,16 +22,42 @@ _EMAIL_RE = re.compile(
 )
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _URL_RE = re.compile(r"\bhttps?://[^\s<>'\"`()]+", re.IGNORECASE)
+_SHA256_RE = re.compile(r"\b[a-fA-F0-9]{64}\b")
 
-# Objek bernama berawalan schema/namespace OOXML umum yang bukan IOC.
+# Namespace/schema jinak yang sering muncul di OOXML/PDF dan bukan IOC.
 _IGNORED_DOMAIN_SUFFIXES = (
-    ".openxmlformats.org",
-    ".oasis-open.org",
-    ".w3.org",
-    ".xmlsoap.org",
-    ".microsoft.com",
-    ".purl.org",
+    "schemas.openxmlformats.org",
+    "schemas.microsoft.com",
+    "purl.org",
+    "www.w3.org",
+    "w3.org",
+    "ns.adobe.com",
+    "openxmlformats.org",
+    "xmlsoap.org",
+    "microsoft.com",
 )
+
+
+def defang(value: str, ioc_type: str) -> str:
+    """Ubah IOC jadi bentuk aman tampil (tidak bisa diklik/disalahpakai)."""
+
+    raw = (value or "").strip()
+    if not raw:
+        return raw
+    if ioc_type == "url":
+        return raw.replace("http://", "hxxp://", 1).replace("https://", "hxxps://", 1).replace(".", "[.]")
+    if ioc_type == "domain":
+        return raw.replace(".", "[.]")
+    if ioc_type == "ip":
+        return raw.replace(".", "[.]")
+    if ioc_type == "email":
+        # user@example.com -> user[at]example[.]com
+        if "@" in raw:
+            local, domain = raw.split("@", 1)
+            return f"{local}[at]{domain.replace('.', '[.]')}"
+        return raw
+    # sha256 dan tipe lain ditampilkan apa adanya.
+    return raw
 
 
 def _trim_punct(value: str) -> str:
@@ -40,18 +66,11 @@ def _trim_punct(value: str) -> str:
 
 def _clean_url(raw: str) -> str:
     value = unquote(_trim_punct(raw))
-    # Buang sisa entity XML/HTML yang kadang menempel di akhir atribut.
-    value = value.replace("&amp;", "&").strip()
-    return value.rstrip(".,;)]}>\"'")
-
-
-def _normalize_domain(raw: str) -> str | None:
-    value = _trim_punct(raw).lower().rstrip(".")
-    if not value or value.startswith(".") or ".." in value:
-        return None
-    if any(not label or len(label) > 63 for label in value.split(".")):
-        return None
-    return value
+    # Buang sisa entity XML/HTML yang kadang menempel.
+    for sep in ("&quot;", "&#", "&lt;", "&gt;"):
+        if sep in value:
+            value = value.split(sep, 1)[0]
+    return value.rstrip(".,;)" )
 
 
 def _valid_ipv4(value: str) -> bool:
@@ -59,34 +78,53 @@ def _valid_ipv4(value: str) -> bool:
     if len(parts) != 4:
         return False
     for part in parts:
-        if not part.isdigit() or (len(part) > 1 and part.startswith("0")):
+        if not part.isdigit() or len(part) > 3:
             return False
-        number = int(part)
-        if number < 0 or number > 255:
+        num = int(part)
+        if num < 0 or num > 255:
+            return False
+        # Tolak leading zero aneh seperti 01.2.3.4 (kecuali "0").
+        if len(part) > 1 and part.startswith("0"):
             return False
     return True
 
 
-def _domain_from_url(url: str) -> str | None:
-    # Ekstraksi ringan tanpa requests/urllib fetch. Cukup untuk korelasi IOC.
-    match = re.match(r"^https?://([^/@\s]+@)?\[?([^\]/:?#\s]+)\]?", url, re.I)
-    if not match:
-        return None
-    host = match.group(2)
-    return _normalize_domain(host)
+def _normalize_domain(value: str) -> str:
+    return _trim_punct(value).lower().rstrip(".")
+
+
+def _normalize_ip(value: str) -> str:
+    return _trim_punct(value)
+
+
+def _normalize_email(value: str) -> str:
+    return _trim_punct(value).lower()
+
+
+def _normalize_url(value: str) -> str:
+    return _clean_url(value)
+
+
+def _normalize_sha256(value: str) -> str:
+    return _trim_punct(value).lower()
 
 
 def should_ignore_domain(domain: str) -> bool:
-    """Abaikan namespace/schema yang sering muncul di OOXML."""
+    d = _normalize_domain(domain)
+    return any(d == suffix or d.endswith("." + suffix) for suffix in _IGNORED_DOMAIN_SUFFIXES)
 
-    return any(
-        domain == suffix.removeprefix(".") or domain.endswith(suffix)
-        for suffix in _IGNORED_DOMAIN_SUFFIXES
-    )
+
+def _host_from_url(url: str) -> str:
+    rest = url.split("://", 1)[1] if "://" in url else url
+    host = rest.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    host = host.split("@", 1)[-1]  # buang userinfo jika ada
+    if ":" in host:
+        host = host.split(":", 1)[0]
+    return host.lower().strip("[]")
 
 
 def extract_iocs(text: str) -> list[Ioc]:
-    """Ekstrak IOC unik dari teks. Urutan stabil untuk hasil yang deterministik."""
+    """Ekstrak IOC dari teks mentah. Hasil dinormalisasi dan unik."""
 
     if not text:
         return []
@@ -94,52 +132,65 @@ def extract_iocs(text: str) -> list[Ioc]:
     found: list[Ioc] = []
     seen: set[tuple[str, str]] = set()
 
-    def add(kind: str, value: str) -> None:
-        key = (kind, value)
+    def add(ioc_type: str, raw: str) -> None:
+        normalizers = {
+            "url": _normalize_url,
+            "domain": _normalize_domain,
+            "ip": _normalize_ip,
+            "email": _normalize_email,
+            "sha256": _normalize_sha256,
+        }
+        normalizer = normalizers.get(ioc_type)
+        if normalizer is None:
+            return
+        value = normalizer(raw)
+        if not value:
+            return
+        if ioc_type == "ip" and not _valid_ipv4(value):
+            return
+        if ioc_type == "domain" and should_ignore_domain(value):
+            return
+        if ioc_type == "sha256" and len(value) != 64:
+            return
+        key = (ioc_type, value)
         if key in seen:
             return
         seen.add(key)
-        found.append(Ioc(type=kind, value=value))
+        found.append(Ioc(type=ioc_type, value=value))
 
     for match in _URL_RE.finditer(text):
-        url = _clean_url(match.group(0))
-        if not url.lower().startswith(("http://", "https://")):
+        url = _normalize_url(match.group(0))
+        if not url:
+            continue
+        host = _host_from_url(url)
+        if host and not _valid_ipv4(host) and should_ignore_domain(host):
+            # URL ke namespace jinak diabaikan.
             continue
         add("url", url)
-        domain = _domain_from_url(url)
-        if domain and not should_ignore_domain(domain):
-            if _valid_ipv4(domain):
-                add("ip", domain)
+        # Host URL juga diekstrak sebagai domain/IP untuk korelasi.
+        if host:
+            if _valid_ipv4(host):
+                add("ip", host)
             else:
-                add("domain", domain)
+                add("domain", host)
 
     for match in _EMAIL_RE.finditer(text):
-        email = _trim_punct(match.group(0)).lower()
-        add("email", email)
-        domain = _normalize_domain(email.rsplit("@", 1)[-1])
-        if domain and not should_ignore_domain(domain):
-            add("domain", domain)
+        add("email", match.group(0))
 
     for match in _IPV4_RE.finditer(text):
-        ip = match.group(0)
-        if _valid_ipv4(ip):
-            add("ip", ip)
+        add("ip", match.group(0))
 
-    # Domain berdiri sendiri: hanya yang tidak sudah muncul lewat URL/email.
     for match in _DOMAIN_RE.finditer(text):
         domain = _normalize_domain(match.group(0))
         if not domain or should_ignore_domain(domain):
             continue
-        # Hindari menangkap fragmen versi/angka seperti 1.2.3.4 yang bukan IP valid.
-        if _valid_ipv4(domain):
-            continue
-        if ("domain", domain) in seen:
-            continue
-        # Lewati domain yang merupakan bagian dari email yang sudah diproses.
-        span = match.span()
-        left = text[span[0] - 1] if span[0] > 0 else ""
-        if left == "@":
+        start, end = match.span()
+        if start > 0 and text[start - 1] == "@":
+            # bagian domain email; email sudah ditangani terpisah.
             continue
         add("domain", domain)
+
+    for match in _SHA256_RE.finditer(text):
+        add("sha256", match.group(0))
 
     return found

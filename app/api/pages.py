@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from analyzer.ioc import defang
+from analyzer.scoring import calculate_privacy, calculate_risk
+from app.core.audit import record_audit
 from app.core.deps import get_db
 from app.core.security import require_user
 from app.core.templating import pop_flash, render
 from app.intake.service import UPLOAD_ACTIONS
-from app.models import AuditLog, Job, Sample, User
+from app.models import AuditLog, Finding, Ioc, Job, Sample, SampleIoc, User
 
 router = APIRouter()
 
@@ -115,6 +120,106 @@ def status_analisis(
     """Partial HTMX: daftar job terbaru dan jumlah per status."""
 
     return render(request, "partials/job_status.html", _job_status_context(db))
+
+
+def _load_sample_detail(db: Session, sample_id: int) -> dict[str, object] | None:
+    sample = db.get(Sample, sample_id)
+    if sample is None:
+        return None
+    findings = db.execute(
+        select(Finding).where(Finding.sample_id == sample_id).order_by(Finding.id.asc())
+    ).scalars().all()
+    ioc_rows = db.execute(
+        select(Ioc).join(SampleIoc, SampleIoc.ioc_id == Ioc.id)
+        .where(SampleIoc.sample_id == sample_id)
+        .order_by(Ioc.type.asc(), Ioc.value.asc())
+    ).scalars().all()
+
+    # Hitung ulang skor (sumber kebenaran). Watchlist match dihitung di Langkah B.
+    risk = calculate_risk(findings, watchlist_hit=False)
+    privacy = calculate_privacy(sample.meta or [])
+
+    # Perbarui cache DB jika berubah.
+    changed = (
+        sample.risk_score != risk.score
+        or sample.risk_level != risk.level
+        or sample.privacy_score != privacy.score
+        or sample.privacy_level != privacy.level
+    )
+    if changed:
+        sample.risk_score = risk.score
+        sample.risk_level = risk.level
+        sample.privacy_score = privacy.score
+        sample.privacy_level = privacy.level
+        db.commit()
+
+    return {
+        "sample": sample,
+        "findings": findings,
+        "iocs": [{"id": i.id, "type": i.type, "value": i.value, "defanged": defang(i.value, i.type)} for i in ioc_rows],
+        "risk": risk,
+        "privacy": privacy,
+    }
+
+
+@router.get("/sampel/{sample_id}", response_class=HTMLResponse)
+def halaman_hasil(
+    sample_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    ctx = _load_sample_detail(db, sample_id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="Sampel tidak ditemukan.")
+    ctx.update({"user": user, "active": "analisis", "flash": pop_flash(request)})
+    return render(request, "pages/hasil.html", ctx)
+
+
+@router.post("/sampel/{sample_id}/temuan/{finding_id}/false-positive")
+def toggle_false_positive(
+    sample_id: int,
+    finding_id: int,
+    request: Request,
+    csrf_token: str = Form(""),  # dibaca agar field ada; validasi oleh middleware CSRF global
+    note: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+
+    finding = db.get(Finding, finding_id)
+    if finding is None or finding.sample_id != sample_id:
+        raise HTTPException(status_code=404, detail="Temuan tidak ditemukan.")
+
+    finding.false_positive = not finding.false_positive
+    finding.fp_note = note.strip() or None
+    finding.fp_by_id = user.id if finding.false_positive else None
+    finding.fp_at = datetime.now(timezone.utc) if finding.false_positive else None
+
+    # Hitung ulang cache skor setelah toggle FP.
+    sample = db.get(Sample, sample_id)
+    if sample is not None:
+        findings = db.execute(
+            select(Finding).where(Finding.sample_id == sample_id)
+        ).scalars().all()
+        risk = calculate_risk(findings, watchlist_hit=False)
+        privacy = calculate_privacy(sample.meta or [])
+        sample.risk_score = risk.score
+        sample.risk_level = risk.level
+        sample.privacy_score = privacy.score
+        sample.privacy_level = privacy.level
+
+    record_audit(
+        db,
+        action="finding.false_positive",
+        actor=user,
+        target_type="finding",
+        target_id=str(finding_id),
+        detail={"sample_id": sample_id, "false_positive": finding.false_positive, "rule_id": finding.rule_id},
+        request=request,
+    )
+    db.commit()
+    return RedirectResponse(f"/sampel/{sample_id}", status_code=303)
 
 
 @router.get("/ioc", response_class=HTMLResponse)
