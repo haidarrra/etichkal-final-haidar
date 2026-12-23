@@ -21,10 +21,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from analyzer.config import AnalyzerSettings
 from analyzer.parsers import UnsupportedKind, analyze_document
-from analyzer.scoring import calculate_privacy, calculate_risk
+from analyzer.scoring import calculate_privacy, calculate_risk, has_watchlist_hit
 from analyzer.types import AnalysisResult
 from app.core.db import create_db_engine, create_session_factory
-from app.models import Finding, Ioc, Job, Sample, SampleIoc
+from app.models import Finding, Ioc, Job, Sample, SampleIoc, WatchlistEntry
 
 logger = logging.getLogger(__name__)
 
@@ -102,8 +102,10 @@ def _simpan_hasil(
         for item in result.meta
     ]
     sample.entries = result.entries
-    # Skor dihitung ulang dari temuan/meta (cache DB). Watchlist diaktifkan Langkah B.
-    risk = calculate_risk(result.findings, watchlist_hit=False)
+    # Skor dihitung ulang dari temuan/meta + watchlist (cache DB).
+    watches = db.execute(select(WatchlistEntry)).scalars().all()
+    watch_hit = has_watchlist_hit(result.iocs, watches)
+    risk = calculate_risk(result.findings, watchlist_hit=watch_hit)
     privacy = calculate_privacy(result.meta)
     sample.risk_score = risk.score
     sample.risk_level = risk.level

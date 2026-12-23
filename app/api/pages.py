@@ -15,8 +15,10 @@ from app.core.audit import record_audit
 from app.core.deps import get_db
 from app.core.security import require_user
 from app.core.templating import pop_flash, render
+from app.intel.export import collect_hub_rows, export_iocs_csv, export_iocs_json_stix
+from app.intel.watchlist import ensure_seed_watchlist, import_watchlist_csv, list_watchlist, recalculate_all_scores, upsert_watchlist, delete_watchlist, watchlist_hit_for_sample
 from app.intake.service import UPLOAD_ACTIONS
-from app.models import AuditLog, Finding, Ioc, Job, Sample, SampleIoc, User
+from app.models import AuditLog, Finding, Ioc, Job, Sample, SampleIoc, User, WatchlistEntry
 
 router = APIRouter()
 
@@ -135,8 +137,10 @@ def _load_sample_detail(db: Session, sample_id: int) -> dict[str, object] | None
         .order_by(Ioc.type.asc(), Ioc.value.asc())
     ).scalars().all()
 
-    # Hitung ulang skor (sumber kebenaran). Watchlist match dihitung di Langkah B.
-    risk = calculate_risk(findings, watchlist_hit=False)
+    # Hitung ulang skor (sumber kebenaran) termasuk watchlist.
+    ensure_seed_watchlist(db)
+    hit = watchlist_hit_for_sample(db, sample_id)
+    risk = calculate_risk(findings, watchlist_hit=hit)
     privacy = calculate_privacy(sample.meta or [])
 
     # Perbarui cache DB jika berubah.
@@ -196,13 +200,15 @@ def toggle_false_positive(
     finding.fp_by_id = user.id if finding.false_positive else None
     finding.fp_at = datetime.now(timezone.utc) if finding.false_positive else None
 
-    # Hitung ulang cache skor setelah toggle FP.
+    # Hitung ulang cache skor setelah toggle FP (termasuk watchlist).
     sample = db.get(Sample, sample_id)
     if sample is not None:
         findings = db.execute(
             select(Finding).where(Finding.sample_id == sample_id)
         ).scalars().all()
-        risk = calculate_risk(findings, watchlist_hit=False)
+        ensure_seed_watchlist(db)
+        hit = watchlist_hit_for_sample(db, sample_id)
+        risk = calculate_risk(findings, watchlist_hit=hit)
         privacy = calculate_privacy(sample.meta or [])
         sample.risk_score = risk.score
         sample.risk_level = risk.level
@@ -223,8 +229,123 @@ def toggle_false_positive(
 
 
 @router.get("/ioc", response_class=HTMLResponse)
-def halaman_ioc(request: Request, user: User = Depends(require_user)) -> Response:
-    return render(request, "pages/ioc.html", {"user": user, "active": "ioc"})
+def halaman_ioc(
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    ensure_seed_watchlist(db)
+    rows = collect_hub_rows(db)
+    watches = list_watchlist(db)
+    return render(
+        request,
+        "pages/ioc.html",
+        {
+            "user": user,
+            "active": "ioc",
+            "rows": rows,
+            "watchlist": watches,
+            "flash": pop_flash(request),
+        },
+    )
+
+
+@router.post("/ioc/watchlist")
+def tambah_watchlist(
+    request: Request,
+    wtype: str = Form(""),
+    value: str = Form(""),
+    label: str = Form(""),
+    csrf_token: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    ensure_seed_watchlist(db)
+    entry = upsert_watchlist(db, wtype=wtype, value=value, label=label, source="manual", created_by_id=user.id)
+    if entry is None:
+        request.session["flash"] = {"kind": "error", "text": "Tipe/nilai watchlist tidak valid."}
+        db.rollback()
+        return RedirectResponse("/ioc", status_code=303)
+    recalculate_all_scores(db)
+    record_audit(db, action="watchlist.upsert", actor=user, target_type="watchlist", target_id=str(entry.id),
+                 detail={"type": entry.type, "value": entry.value, "label": entry.label}, request=request)
+    db.commit()
+    request.session["flash"] = {"kind": "ok", "text": "Watchlist diperbarui dan skor dihitung ulang."}
+    return RedirectResponse("/ioc", status_code=303)
+
+
+@router.post("/ioc/watchlist/{entry_id}/hapus")
+def hapus_watchlist(
+    entry_id: int,
+    request: Request,
+    csrf_token: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    row = db.get(WatchlistEntry, entry_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Entri watchlist tidak ditemukan.")
+    detail = {"type": row.type, "value": row.value}
+    delete_watchlist(db, entry_id)
+    recalculate_all_scores(db)
+    record_audit(db, action="watchlist.delete", actor=user, target_type="watchlist", target_id=str(entry_id),
+                 detail=detail, request=request)
+    db.commit()
+    request.session["flash"] = {"kind": "ok", "text": "Entri watchlist dihapus dan skor dihitung ulang."}
+    return RedirectResponse("/ioc", status_code=303)
+
+
+@router.post("/ioc/watchlist/impor")
+async def impor_watchlist(
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    form = await request.form()
+    upload = form.get("file")
+    content = ""
+    if hasattr(upload, "read"):
+        raw = await upload.read()  # type: ignore[union-attr]
+        content = raw.decode("utf-8-sig", errors="replace")
+    if not content.strip():
+        request.session["flash"] = {"kind": "error", "text": "Berkas CSV kosong atau tidak valid."}
+        return RedirectResponse("/ioc", status_code=303)
+    ensure_seed_watchlist(db)
+    count = import_watchlist_csv(db, content, created_by_id=user.id)
+    recalculate_all_scores(db)
+    record_audit(db, action="watchlist.import", actor=user, target_type="watchlist", target_id="-",
+                 detail={"count": count}, request=request)
+    db.commit()
+    request.session["flash"] = {"kind": "ok", "text": f"Impor watchlist selesai ({count} entri diproses)."}
+    return RedirectResponse("/ioc", status_code=303)
+
+
+@router.get("/ioc/export.csv")
+def ekspor_ioc_csv(
+    sample_id: int | None = None,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    ensure_seed_watchlist(db)
+    rows = collect_hub_rows(db, sample_id=sample_id)
+    body = export_iocs_csv(rows)
+    name = f"ioc-sample-{sample_id}.csv" if sample_id else "ioc-all.csv"
+    return Response(content=body, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/ioc/export.json")
+def ekspor_ioc_json(
+    sample_id: int | None = None,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    ensure_seed_watchlist(db)
+    rows = collect_hub_rows(db, sample_id=sample_id)
+    body = export_iocs_json_stix(rows)
+    name = f"ioc-sample-{sample_id}.stix.json" if sample_id else "ioc-all.stix.json"
+    return Response(content=body, media_type="application/json; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/riwayat", response_class=HTMLResponse)

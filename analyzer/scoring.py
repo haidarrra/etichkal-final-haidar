@@ -163,3 +163,60 @@ def calculate_privacy(meta: Sequence[object] | Iterable[object]) -> PrivacySumma
         score += max(0, int(points))
     score = min(100, score)
     return PrivacySummary(score=score, level=privacy_level(score))
+
+
+def _norm_text(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
+def normalize_watch_value(value: str, watch_type: str) -> str:
+    v = _norm_text(value)
+    if watch_type in {"domain", "email"}:
+        return v.rstrip(".")
+    return v
+
+
+def matches_watchlist(ioc_type: str, ioc_value: str, watch_type: str, watch_value: str) -> bool:
+    """Cocokkan IOC dengan entri watchlist.
+
+    Domain: cocok persis atau subdomain (foo.evil-lab.example cocok evil-lab.example).
+    IP/email: persis.
+    """
+    ioc_type = _norm_text(ioc_type)
+    watch_type = _norm_text(watch_type)
+    if ioc_type != watch_type:
+        return False
+    iv = normalize_watch_value(ioc_value, ioc_type)
+    wv = normalize_watch_value(watch_value, watch_type)
+    if not iv or not wv:
+        return False
+    if watch_type == "domain":
+        return iv == wv or iv.endswith("." + wv)
+    return iv == wv
+
+
+def has_watchlist_hit(iocs: Sequence[object] | Iterable[object], watch_entries: Sequence[object] | Iterable[object]) -> bool:
+    """True jika ada IOC yang cocok watchlist (cukup satu untuk bonus +30)."""
+    watches: list[tuple[str, str]] = []
+    for w in watch_entries:
+        if isinstance(w, dict):
+            wt, wv = _norm_text(w.get("type")), str(w.get("value") or "")
+        else:
+            wt, wv = _norm_text(getattr(w, "type", "")), str(getattr(w, "value", "") or "")
+        wt_n = wt
+        wv_n = normalize_watch_value(wv, wt_n)
+        if wt_n and wv_n:
+            watches.append((wt_n, wv_n))
+    if not watches:
+        return False
+    for ioc in iocs:
+        if isinstance(ioc, dict):
+            it, iv = _norm_text(ioc.get("type")), str(ioc.get("value") or "")
+        else:
+            it, iv = _norm_text(getattr(ioc, "type", "")), str(getattr(ioc, "value", "") or "")
+        if it not in {"domain", "ip", "email"}:
+            continue
+        for wt, wv in watches:
+            if matches_watchlist(it, iv, wt, wv):
+                return True
+    return False

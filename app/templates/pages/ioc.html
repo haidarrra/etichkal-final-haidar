@@ -1,17 +1,98 @@
 {% extends "base.html" %}
-
 {% block title %}IOC Hub &middot; {{ app_name }}{% endblock %}
-
 {% block content %}
 <div class="stack">
-  <div>
-    <h1>IOC Hub</h1>
-    <p class="lead">Indikator dari semua sampel dikumpulkan di sini, dicocokkan dengan watchlist, dan dikorelasikan antarsampel.</p>
+  <div class="row row-between">
+    <div>
+      <h1>IOC Hub</h1>
+      <p class="lead">Indikator dari semua sampel, dicocokkan dengan watchlist, dan ditandai bila muncul di &gt;=2 sampel (Cluster).</p>
+    </div>
+    <div class="row">
+      <a class="btn btn-secondary btn-sm" href="/ioc/export.csv">Ekspor CSV (semua)</a>
+      <a class="btn btn-secondary btn-sm" href="/ioc/export.json">Ekspor STIX 2.1 (semua)</a>
+    </div>
+  </div>
+
+  {% if flash %}
+  <div class="alert alert-{{ flash.kind }}" role="{{ 'alert' if flash.kind == 'error' else 'status' }}">{{ flash.text }}</div>
+  {% endif %}
+
+  <div class="card">
+    <p class="eyebrow">IOC (defanged)</p>
+    {% if rows %}
+    <div class="tblwrap">
+      <table>
+        <thead>
+          <tr><th>Tipe</th><th>IOC</th><th>Jumlah sampel</th><th>Sampel</th><th>Watchlist</th><th>Cluster</th></tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td class="mono">{{ r.type }}</td>
+            <td class="mono">{{ r.defanged }}</td>
+            <td class="mono">{{ r.sample_count }}</td>
+            <td class="small">{{ r.samples }}</td>
+            <td>{% if r.watchlist_hit %}<span class="badge badge-bad">Match</span>{% else %}-{% endif %}</td>
+            <td>{% if r.cluster %}<span class="badge badge-warn">Cluster</span>{% else %}-{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Belum ada IOC. Unggah dan analisis sampel terlebih dulu.</p>
+    {% endif %}
   </div>
 
   <div class="card">
-    <p class="eyebrow">Status</p>
-    <p class="muted">Belum ada indikator. Store IOC dan watchlist diaktifkan pada langkah berikutnya.</p>
+    <p class="eyebrow">Watchlist</p>
+    <p class="muted small">Perubahan watchlist menghitung ulang cache skor semua sampel dan dicatat di audit log. Pencocokan domain mencakup subdomain.</p>
+
+    <form method="post" action="/ioc/watchlist" class="row" style="gap:8px; flex-wrap:wrap; align-items:end; margin:10px 0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <label class="small">Tipe
+        <select name="wtype">
+          <option value="domain">domain</option>
+          <option value="ip">ip</option>
+          <option value="email">email</option>
+        </select>
+      </label>
+      <label class="small">Nilai <input type="text" name="value" required></label>
+      <label class="small">Label <input type="text" name="label" placeholder="opsional"></label>
+      <button class="btn btn-primary btn-sm" type="submit">Tambah</button>
+    </form>
+
+    <form method="post" action="/ioc/watchlist/impor" enctype="multipart/form-data" class="row" style="gap:8px; flex-wrap:wrap; align-items:end; margin:10px 0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <label class="small">Impor CSV (type,value,label) <input type="file" name="file" accept=".csv,text/csv" required></label>
+      <button class="btn btn-secondary btn-sm" type="submit">Impor CSV</button>
+    </form>
+
+    {% if watchlist %}
+    <div class="tblwrap">
+      <table>
+        <thead><tr><th>Tipe</th><th>Nilai</th><th>Label</th><th>Sumber</th><th>Aksi</th></tr></thead>
+        <tbody>
+          {% for w in watchlist %}
+          <tr>
+            <td class="mono">{{ w.type }}</td>
+            <td class="mono">{{ w.value }}</td>
+            <td>{{ w.label or '-' }}</td>
+            <td class="mono small">{{ w.source }}</td>
+            <td>
+              <form method="post" action="/ioc/watchlist/{{ w.id }}/hapus" style="display:inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button class="btn btn-secondary btn-sm" type="submit">Hapus</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Watchlist kosong.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
