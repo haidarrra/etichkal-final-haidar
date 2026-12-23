@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from analyzer.config import AnalyzerSettings
 from analyzer.parsers import UnsupportedKind, analyze_document
+from analyzer.scoring import calculate_privacy, calculate_risk
 from analyzer.types import AnalysisResult
 from app.core.db import create_db_engine, create_session_factory
 from app.models import Finding, Ioc, Job, Sample, SampleIoc
@@ -101,6 +102,13 @@ def _simpan_hasil(
         for item in result.meta
     ]
     sample.entries = result.entries
+    # Skor dihitung ulang dari temuan/meta (cache DB). Watchlist diaktifkan Langkah B.
+    risk = calculate_risk(result.findings, watchlist_hit=False)
+    privacy = calculate_privacy(result.meta)
+    sample.risk_score = risk.score
+    sample.risk_level = risk.level
+    sample.privacy_score = privacy.score
+    sample.privacy_level = privacy.level
     sample.analyzed_at = _utcnow()
 
     job.status = "succeeded"

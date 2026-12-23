@@ -1,0 +1,165 @@
+"""Perhitungan skor risiko dan privasi (fungsi murni).
+
+Skor dihitung ulang dari temuan + status false positive + konteks watchlist.
+Kolom skor di DB hanya cache. Tidak ada state global.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable, Mapping, Sequence
+
+from analyzer.rules import load_rule_defs
+from analyzer.types import MetaItem
+
+# Bobot privasi sesuai AGENTS.md.
+PRIVACY_POINTS = {
+    "author": 10,
+    "last_modified_by": 10,
+    "company": 15,
+    "app": 5,
+    "comments": 15,
+    "tracked_changes": 20,
+    "gps": 30,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class RiskSummary:
+    score: int
+    level: str
+    attack: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PrivacySummary:
+    score: int
+    level: str
+
+
+def risk_level(score: int) -> str:
+    if score >= 75:
+        return "critical"
+    if score >= 50:
+        return "high"
+    if score >= 25:
+        return "medium"
+    return "low"
+
+
+def privacy_level(score: int) -> str:
+    if score >= 60:
+        return "high"
+    if score >= 30:
+        return "medium"
+    return "low"
+
+
+def _iter_rule_ids(findings: Iterable[object]) -> list[str]:
+    """Ambil rule_id dari objek Finding/row ORM/dict tanpa bergantung tipe keras."""
+    ids: list[str] = []
+    for item in findings:
+        if item is None:
+            continue
+        if isinstance(item, str):
+            ids.append(item)
+            continue
+        if isinstance(item, dict):
+            rid = item.get("rule_id")
+        else:
+            rid = getattr(item, "rule_id", None)
+        if isinstance(rid, str) and rid:
+            # Lewati false positive.
+            fp = item.get("false_positive") if isinstance(item, dict) else getattr(item, "false_positive", False)
+            if fp:
+                continue
+            ids.append(rid)
+    return ids
+
+
+def calculate_risk(
+    findings: Sequence[object] | Iterable[object],
+    *,
+    rules: Mapping[str, object] | None = None,
+    watchlist_hit: bool = False,
+) -> RiskSummary:
+    """Hitung skor risiko. Tiap aturan dihitung sekali (dedup rule_id)."""
+
+    rule_defs = rules or load_rule_defs()
+    seen: set[str] = set()
+    score = 0
+    techniques: list[str] = []
+
+    for rule_id in _iter_rule_ids(findings):
+        if rule_id in seen:
+            continue
+        seen.add(rule_id)
+        rule = rule_defs.get(rule_id) if isinstance(rule_defs, dict) else rule_defs.get(rule_id)  # type: ignore[attr-defined]
+        if rule is None:
+            continue
+        points = int(getattr(rule, "points", 0) or 0)
+        score += max(0, points)
+        for tech in getattr(rule, "attack", ()) or ():
+            if tech not in techniques:
+                techniques.append(tech)
+
+    # Bonus watchlist: +30 sekali per sampel.
+    if watchlist_hit:
+        score += 30
+        # Jika watchlist match, tidak ada teknik baru spesifik dari AGENTS selain konteks;
+        # teknik tetap berasal dari rule temuan.
+
+    score = min(100, score)
+    level = risk_level(score)
+
+    # Aturan AGENTS: jika >=25 tambahkan T1566.001 (phishing attachment) sebagai konteks.
+    if score >= 25 and "T1566.001" not in techniques:
+        techniques.append("T1566.001")
+
+    return RiskSummary(score=score, level=level, attack=tuple(techniques))
+
+
+def _iter_meta_items(meta: Iterable[object]) -> list[MetaItem]:
+    items: list[MetaItem] = []
+    for item in meta:
+        if item is None:
+            continue
+        if isinstance(item, MetaItem):
+            items.append(item)
+            continue
+        if isinstance(item, dict):
+            key = str(item.get("key", ""))
+            value = str(item.get("value", ""))
+            label = str(item.get("label", ""))
+            points = int(item.get("points", 0) or 0)
+            items.append(MetaItem(key=key, value=value, label=label, points=points))
+            continue
+        # objek generik
+        key = str(getattr(item, "key", ""))
+        if not key:
+            continue
+        value = str(getattr(item, "value", ""))
+        label = str(getattr(item, "label", ""))
+        points = int(getattr(item, "points", 0) or 0)
+        items.append(MetaItem(key=key, value=value, label=label, points=points))
+    return items
+
+
+def calculate_privacy(meta: Sequence[object] | Iterable[object]) -> PrivacySummary:
+    """Hitung skor paparan privasi dari MetaItem (maks 100)."""
+
+    score = 0
+    seen_keys: set[str] = set()
+    for item in _iter_meta_items(meta):
+        if not item.value:
+            continue
+        # Hitung per indikator (key) sekali.
+        if item.key in seen_keys:
+            continue
+        seen_keys.add(item.key)
+        points = item.points
+        if points <= 0:
+            points = PRIVACY_POINTS.get(item.key, 0)
+        score += max(0, int(points))
+    score = min(100, score)
+    return PrivacySummary(score=score, level=privacy_level(score))
