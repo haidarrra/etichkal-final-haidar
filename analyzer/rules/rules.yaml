@@ -1,0 +1,137 @@
+version: "2026-12-step7-1"
+
+# Bobot, severity, dan pemetaan ATT&CK untuk aturan PDF.
+# Sumber perilaku: prototype/index.html (scanPdf) + AGENTS.md.
+rules:
+  pdf.js:
+    title: "JavaScript di dalam PDF"
+    severity: high
+    points: 25
+    attack:
+      - T1059.005
+    recommendation: "Hapus JavaScript, buka di penampil tanpa dukungan skrip."
+
+  pdf.openaction:
+    title: "Aksi otomatis saat dibuka"
+    severity: medium
+    points: 15
+    attack:
+      - T1204.002
+    recommendation: "Nonaktifkan aksi otomatis; analisis sebelum dibuka."
+
+  pdf.launch:
+    title: "Aksi luncurkan program (/Launch)"
+    severity: critical
+    points: 40
+    attack:
+      - T1204.002
+    recommendation: "Blokir berkas. /Launch dapat menjalankan program."
+
+  pdf.embedded:
+    title: "File tertanam"
+    severity: high
+    points: 20
+    attack:
+      - T1204.002
+    recommendation: "Ekstrak dan analisis file tertanam secara terpisah di lingkungan aman."
+
+  pdf.encrypt:
+    title: "PDF terenkripsi"
+    severity: low
+    points: 10
+    attack: []
+    recommendation: "Enkripsi dapat menyembunyikan isi. Minta kata sandi melalui kanal aman."
+
+  pdf.objstm:
+    title: "Object stream"
+    severity: medium
+    points: 15
+    attack:
+      - T1027
+    recommendation: "Periksa objek di dalam stream; sering dipakai untuk menyamarkan muatan."
+
+  pdf.obf:
+    title: "Nama/struktur disamarkan"
+    severity: medium
+    points: 15
+    attack:
+      - T1027
+    recommendation: "Indikasi obfuscation. Periksa dengan pdf-parser/pdfid."
+
+  pdf.uri:
+    title: "URI / tautan"
+    severity: info
+    points: 0
+    attack: []
+    recommendation: "Periksa reputasi domain/URL sebelum diakses."
+
+  pdf.parse_error:
+    title: "PDF tidak dapat diparse sepenuhnya"
+    severity: info
+    points: 0
+    attack: []
+    recommendation: "Periksa berkas secara manual; struktur PDF rusak atau tidak standar."
+
+  off.macro:
+    title: "Makro VBA terdeteksi"
+    severity: critical
+    points: 35
+    attack:
+      - T1059.005
+      - T1204.002
+    recommendation: "Jangan aktifkan makro. Periksa prosedur auto-exec secara statis dengan olevba."
+
+  off.template:
+    title: "Remote template injection"
+    severity: critical
+    points: 40
+    attack:
+      - T1221
+    recommendation: "Dokumen memuat templat dari server eksternal. Hapus relasi dan blokir domainnya."
+
+  off.dde:
+    title: "Field DDE"
+    severity: high
+    points: 30
+    attack:
+      - T1559.002
+    recommendation: "DDE dapat menjalankan perintah. Nonaktifkan DDE dan hapus field dari dokumen."
+
+  off.ole:
+    title: "Objek OLE atau ActiveX tertanam"
+    severity: high
+    points: 20
+    attack:
+      - T1204.002
+    recommendation: "Ekstrak objek dan analisis terpisah. Hapus objek pada salinan bersih."
+
+  off.extlink:
+    title: "Link eksternal workbook"
+    severity: medium
+    points: 10
+    attack: []
+    recommendation: "Workbook mengambil data dari sumber luar. Verifikasi sumber atau hapus tautan."
+
+  off.hidden:
+    title: "Sheet tersembunyi"
+    severity: low
+    points: 5
+    attack: []
+    recommendation: "Periksa isi sheet tersembunyi karena sering dipakai menyimpan data atau makro."
+
+  off.veryhidden:
+    title: "Sheet sangat tersembunyi"
+    severity: medium
+    points: 10
+    attack:
+      - T1027
+    recommendation: "Sheet ini tidak tampil di antarmuka Excel biasa. Periksa isinya."
+
+  off.macro_autoexec:
+    title: "Makro dengan prosedur auto-exec"
+    severity: critical
+    points: 15
+    attack:
+      - T1137
+      - T1059.005
+    recommendation: "Prosedur AutoOpen/Document_Open/Workbook_Open/Auto_Open dapat berjalan otomatis. Nonaktifkan makro dan periksa isi VBA."

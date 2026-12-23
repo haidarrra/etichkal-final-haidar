@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Analisis &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <div>
+    <h1>Analisis dokumen</h1>
+    <p class="lead">Unggah PDF atau dokumen Office. Isinya dibaca sebagai data dan tidak pernah dibuka atau dijalankan.</p>
+  </div>
+
+  {% if flash %}
+  <div class="alert alert-{{ flash.kind }}" role="{{ 'alert' if flash.kind == 'error' else 'status' }}">
+    {{ flash.text }}
+  </div>
+  {% endif %}
+
+  <form class="card" method="post" action="/analisis/unggah" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+
+    <label class="drop" id="drop" for="file" tabindex="0">
+      <strong>Letakkan berkas di sini atau klik untuk memilih</strong>
+      <span class="muted">PDF, DOCX, XLSX, PPTX, DOC, XLS. Maksimal {{ max_upload_mb }} MB.</span>
+      <input class="sr" type="file" id="file" name="file"
+             accept=".pdf,.docx,.xlsx,.pptx,.doc,.xls" required>
+    </label>
+
+    <div class="row row-between">
+      <span class="muted small" id="file-status" role="status" aria-live="polite"
+            data-default="Belum ada berkas dipilih.">Belum ada berkas dipilih.</span>
+      <button class="btn btn-primary" type="submit">Unggah dan antrekan</button>
+    </div>
+
+    <p class="muted small">Berkas disimpan di karantina dengan nama acak, di luar web root. Tidak ada yang dijalankan.</p>
+  </form>
+
+  <div class="card">
+    <p class="eyebrow">Antrean</p>
+    <p class="muted">Sampel yang diterima masuk antrean analyzer. Worker memproses job secara terpisah, dengan nama berkas acak dari karantina dan tanpa akses internet.</p>
+  </div>
+
+  {% include "partials/job_status.html" %}
+</div>
+{% endblock %}

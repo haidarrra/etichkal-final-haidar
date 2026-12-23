@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false}'>
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ request.url_for('static', path='app.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Lompat ke konten</a>
+
+  <header class="hdr">
+    <div class="wrap hdr-inner">
+      <a class="brand" href="{% if user %}/analisis{% else %}/login{% endif %}">
+        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+          <path d="M8 3h10l6 6v18H8z" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M18 3v6h6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M16 13l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6v-4z" fill="var(--accent)"/>
+        </svg>
+        <span>{{ app_name }}<small>Analisis dokumen berbahaya dan intel IOC</small></span>
+      </a>
+
+      {% if user %}
+      <nav aria-label="Navigasi utama">
+        <a href="/analisis"{% if active == 'analisis' %} aria-current="page"{% endif %}>Analisis</a>
+        <a href="/ioc"{% if active == 'ioc' %} aria-current="page"{% endif %}>IOC Hub</a>
+        <a href="/riwayat"{% if active == 'riwayat' %} aria-current="page"{% endif %}>Riwayat</a>
+        <a href="/arsitektur"{% if active == 'arsitektur' %} aria-current="page"{% endif %}>Arsitektur</a>
+      </nav>
+      <div class="who">
+        <span class="pill">{{ user.username }} &middot; {% if user.role == 'admin' %}Admin{% else %}Analis{% endif %}</span>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+          <button type="submit" class="btn btn-sm">Keluar</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+
+  <main id="main" class="wrap main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="wrap foot">
+    <span>Analisis statis. Dokumen tidak pernah dibuka, dirender, atau dijalankan.</span>
+  </footer>
+
+  <script src="{{ request.url_for('static', path='htmx.min.js') }}" defer></script>
+  <script src="{{ request.url_for('static', path='app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

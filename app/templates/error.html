@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Galat {{ status_code }} &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="card error-card">
+  <p class="eyebrow">Galat {{ status_code }}</p>
+  <h1>{{ message }}</h1>
+  <p class="muted">
+    Kembali ke <a href="{% if user %}/analisis{% else %}/login{% endif %}">halaman utama</a>.
+  </p>
+</div>
+{% endblock %}

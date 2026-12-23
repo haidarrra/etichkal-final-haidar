@@ -1,0 +1,46 @@
+{% set counts = counts or {} %}
+<div class="card" id="job-status"
+     hx-get="/analisis/status" hx-trigger="every 3s" hx-swap="outerHTML">
+  <div class="row row-between">
+    <p class="eyebrow">Status antrean</p>
+    <span class="muted small">Diperbarui otomatis setiap 3 detik</span>
+  </div>
+
+  <div class="row small job-counts">
+    <span class="badge badge-warn">Antre {{ counts.queued or 0 }}</span>
+    <span class="badge badge-info">Berjalan {{ counts.running or 0 }}</span>
+    <span class="badge badge-ok">Selesai {{ counts.succeeded or 0 }}</span>
+    <span class="badge badge-bad">Gagal {{ counts.failed or 0 }}</span>
+  </div>
+
+  {% if jobs %}
+  <div class="tblwrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Sampel</th>
+          <th scope="col">Jenis</th>
+          <th scope="col">Status</th>
+          <th scope="col">Percobaan</th>
+          <th scope="col">Dibuat (UTC)</th>
+          <th scope="col">Keterangan</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in jobs %}
+        <tr>
+          <td>{{ job.name }}</td>
+          <td class="mono">{{ job.kind or '-' }}</td>
+          <td><span class="badge badge-{{ job.badge }}">{{ job.label }}</span></td>
+          <td class="mono">{{ job.attempts }}</td>
+          <td class="mono">{{ job.created_at.strftime('%Y-%m-%d %H:%M:%S') if job.created_at else '-' }}</td>
+          <td>{{ job.error or '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Belum ada sampel dalam antrean. Unggah dokumen untuk memulai analisis.</p>
+  {% endif %}
+</div>
