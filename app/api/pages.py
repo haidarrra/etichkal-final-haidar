@@ -182,6 +182,39 @@ def halaman_hasil(
     return render(request, "pages/hasil.html", ctx)
 
 
+@router.get("/sampel/{sample_id}/laporan.md")
+def unduh_laporan_md(
+    sample_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    from app.reports.markdown import build_markdown_report
+
+    ctx = _load_sample_detail(db, sample_id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="Sampel tidak ditemukan.")
+    sample = ctx["sample"]
+    findings = ctx["findings"]
+    ioc_rows = db.execute(
+        select(Ioc).join(SampleIoc, SampleIoc.ioc_id == Ioc.id)
+        .where(SampleIoc.sample_id == sample_id).order_by(Ioc.type.asc(), Ioc.value.asc())
+    ).scalars().all()
+    hit = watchlist_hit_for_sample(db, sample_id)
+    body = build_markdown_report(sample, findings, ioc_rows, watchlist_hit=hit)
+    record_audit(
+        db, action="report.download", actor=user, target_type="sample", target_id=str(sample_id),
+        detail={"format": "markdown", "filename": sample.original_name}, request=request,
+    )
+    db.commit()
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", sample.original_name)[:80] or "sampel"
+    return Response(
+        content=body,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="laporan-{safe_name}.md"'},
+    )
+
+
 @router.post("/sampel/{sample_id}/temuan/{finding_id}/false-positive")
 def toggle_false_positive(
     sample_id: int,
@@ -367,16 +400,21 @@ def halaman_riwayat(
     entries: list[dict[str, object]] = []
     for log, username in rows:
         detail = log.detail if isinstance(log.detail, dict) else {}
+        sample_id = detail.get("sample_id")
+        sample = db.get(Sample, int(sample_id)) if isinstance(sample_id, int) or (isinstance(sample_id, str) and sample_id.isdigit()) else None
         entries.append(
             {
                 "id": log.id,
                 "created_at": log.created_at,
                 "filename": detail.get("filename") or "-",
+                "kind": (sample.detected_kind if sample else None) or detail.get("detected_kind") or "-",
                 "status": STATUS_LABEL.get(log.action, log.action),
                 "status_code": log.action.rsplit(".", 1)[-1],
                 "message": detail.get("message") or "",
                 "size": _format_size(detail.get("size_bytes")),
-                "sample_id": detail.get("sample_id"),
+                "sample_id": sample.id if sample else sample_id,
+                "risk_score": sample.risk_score if sample else None,
+                "risk_level": sample.risk_level if sample else None,
                 "actor": username or "sistem",
                 "ip": log.ip_address or "-",
             }
