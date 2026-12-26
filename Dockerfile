@@ -18,6 +18,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
+# Modul IOC/skor murni dipakai web untuk defang dan hitung ulang skor;
+# parser berat tetap hanya ada di image analyzer terpisah.
+COPY analyzer/__init__.py analyzer/types.py analyzer/ioc.py analyzer/scoring.py ./analyzer/
+COPY analyzer/rules ./analyzer/rules
 
 RUN mkdir -p /data /quarantine \
     && chown -R docsentinel:docsentinel /app /data /quarantine

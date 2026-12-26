@@ -1,4 +1,15 @@
 services:
+  # Volume bernama pada Docker Desktop awalnya milik root; set kepemilikan
+  # agar proses non-root (UID 999) dapat menulis database dan karantina.
+  init-volumes:
+    image: python:3.12-slim
+    user: root
+    command: sh -c "chown -R 999:999 /data /quarantine"
+    volumes:
+      - docsentinel-data:/data
+      - docsentinel-quarantine:/quarantine
+    restart: "no"
+
   web:
     build: .
     image: docsentinel-web:local
@@ -13,6 +24,9 @@ services:
     volumes:
       - docsentinel-data:/data
       - docsentinel-quarantine:/quarantine
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
     cap_drop:
       - ALL
     security_opt:
