@@ -7,7 +7,10 @@
       <h1>Hasil analisis</h1>
       <p class="lead mono">{{ sample.original_name }}</p>
     </div>
-    <a class="btn btn-secondary" href="/analisis">Kembali</a>
+    <div class="row">
+      <a class="btn btn-secondary" href="/sampel/{{ sample.id }}/laporan.md">Unduh laporan (.md)</a>
+      <a class="btn btn-secondary" href="/analisis">Kembali</a>
+    </div>
   </div>
 
   {% if flash %}
