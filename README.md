@@ -4,7 +4,7 @@ Analisis **statis** dokumen PDF dan Office untuk ekstraksi IOC, korelasi antarsa
 
 ## 1. Identitas, latar belakang, tujuan, ruang lingkup
 
-- **Nama / NIM:** TODO (isi identitas pemilik)
+- **Nama / NIM:** Moh Haidar Fadhil Aufa / 3.34.24.3.14
 - **Latar belakang:** Lampiran dokumen menjadi vektor phishing (remote template, makro, JavaScript PDF) sekaligus sumber kebocoran metadata (penulis, perusahaan, komentar, GPS).
 - **Tujuan:** Membantu analis memeriksa dokumen secara aman tanpa pernah membuka, merender, atau mengeksekusinya, lalu menghasilkan laporan dan IOC yang dapat ditindaklanjuti.
 - **Ruang lingkup:** Analisis statis PDF, OOXML (DOCX/XLSX/PPTX), dan OLE (DOC/XLS); IOC, watchlist, IOC Hub tabel, skor risiko/privasi, sanitasi OOXML, laporan Markdown, riwayat/audit. **Di luar ruang lingkup:** dinamik/sandbox eksekusi, sanitasi PDF, laporan PDF, grafik korelasi, fitur AI di dalam aplikasi.
